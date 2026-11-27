@@ -1,6 +1,7 @@
 venv/
 __pycache__/
 *.pyc
+.opencode/
 .env
 proyecto.txt
 
