@@ -117,9 +117,18 @@ class ScenarioLoader:
                 raise ValueError(f"Duplicate edge ID in G_E: {edge_id}")
             edge_ids.add(edge_id)
             
-            walk_time, moto_time = float(e["walk_time"]), float(e["moto_time"])
-            if walk_time <= 0 or moto_time <= 0:
-                raise ValueError(f"Edge {edge_id} must have positive walk_time and moto_time.")
+            raw_walk = e.get("walk_time")
+            raw_moto = e.get("moto_time")
+
+            walk_time = float(raw_walk) if raw_walk is not None else None
+            moto_time = float(raw_moto) if raw_moto is not None else None
+
+            if walk_time is not None and walk_time <= 0:
+                raise ValueError(f"Edge {edge_id} walk_time must be positive when allowed.")
+            if moto_time is not None and moto_time <= 0:
+                raise ValueError(f"Edge {edge_id} moto_time must be positive when allowed.")
+            if walk_time is None and moto_time is None:
+                raise ValueError(f"Edge {edge_id} must allow at least one transport mode.")
             e_type=e["type"]
             
             if e_type == "road":

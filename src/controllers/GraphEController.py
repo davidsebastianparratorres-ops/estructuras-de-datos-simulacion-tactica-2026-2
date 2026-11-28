@@ -1,6 +1,8 @@
 from src.models.GraphE import GraphE
 from src.controllers.GraphMController import GraphMController
 from src.models.Tower import Tower
+from src.models.TransportMode import TransportMode
+from src.models.Bridge import Bridge
 from typing import List,Tuple,Dict
 
 class GraphEController:
@@ -115,4 +117,77 @@ class GraphEController:
             vertex = self.graph_e.get_vertex_by_id(tower.id)
             if isinstance(vertex,Tower):
                 vertex.build_tower()
+    
+    def request_ground_move(self,soldiers, origin, target, mode: TransportMode):
+        #verificar si es movimiento valido
+        path=self.dijkstra_path_move(origin,target,mode)
+        pass
+    
+    def dijkstra_path_move(self, origin, target, mode:TransportMode)->List:
+        
+        #valida que existen los vertices, la funcion devuelve ValueError si no los encuentra
+        self.graph_e.get_vertex_by_id(origin)
+        self.graph_e.get_vertex_by_id(target)
+        distance={}
+        visited=[]
+        vertices=self.graph_e.vertex
+        for v in vertices:
+            distance[v.id]=(float('inf'),None)
+        
+        distance[origin]=(0.0,None)
+        
+        while(len(visited)<len(vertices)):
+            lower_time=float('inf')
+            lower_id=None
+            
+            for v_id, cost in distance.items():
+                if v_id not in visited:
+                    if lower_time>cost[0]:
+                        lower_time=cost[0]
+                        lower_id=v_id
+
+            
+            if (lower_id is None or distance[target][0]<=lower_time):
+                break
+        
+            visited.append(lower_id)
+        
+            current=self.graph_e.get_vertex_by_id(lower_id)
+        
+            for edge in current.edges:
+            #validaciones de ruta
+                if mode==TransportMode.WALK and edge.walk_time is None: #un camino puede tener invalido que se pueda ir en moto o a pie por el enunciado seccion 3
+                    continue
+                elif mode ==TransportMode.MOTO and edge.moto_time is None:
+                    continue
+            
+                if (isinstance(edge,Bridge) and (edge.currenly_resistence<=0 or not edge.aviable)):
+                    continue
+            
+                destiny=edge.destiny
+                cost=edge.get_travel_time(mode)
+                new_time=lower_time+cost
+                if (
+                    new_time<distance[destiny][0]
+                    or new_time==distance[destiny][0] and distance[destiny] is not None and lower_id<distance[destiny][1]
+                ):
+                    distance[destiny]=(new_time,lower_id)
+                    
+                if distance[target][0] == float('inf'):
+                    return None
+
+                #reconstruir camino:
+                path=[]
+                curr_id=target
+                
+                while curr_id is not None:
+                    path.append(curr_id)
+                    curr_id=distance[curr_id][1]
+
+                path.reverse()
+                return path        
+             
+        
+        
+        
                     
