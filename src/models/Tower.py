@@ -9,3 +9,6 @@ class Tower(VertexE):
     height: float = 0.0               
     is_built: bool = False
     reserved_soldiers: List[Soldier] = field(default_factory=list)
+    
+    def build_tower(self):
+        self.is_built = True

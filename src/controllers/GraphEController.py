@@ -1,13 +1,14 @@
 from src.models.GraphE import GraphE
-from src.models.GraphM import GraphM
-from typing import List,Tuple
+from src.controllers.GraphMController import GraphMController
+from src.models.Tower import Tower
+from typing import List,Tuple,Dict
 
 class GraphEController:
     
-    def __init__(self, graph_e:GraphE, graph_m:GraphM):
+    def __init__(self, graph_e:GraphE, graph_m_controller:GraphMController):
         
         self.graph_e = graph_e
-        self.graph_m = graph_m
+        self.graph_m_controller = graph_m_controller
     
     
     def build_mst_prim(self)->List[Tuple[str,str,float]]:
@@ -42,3 +43,76 @@ class GraphEController:
         
         return mst_edges
     
+    
+    
+    def select_towers(self, K:int, d0:float, mst:List[Tuple[str,str,float]])->List[Tower]:
+        
+        d_t: Dict[str, float] = {} #diccionario de los d_t de cada torre
+        remaining: List[Tower] = []
+        
+        for v in self.graph_e.vertex:
+            if isinstance(v,Tower):
+                d=self.calculate_d_t_p(v,mst)
+                if d is not None: 
+                    d_t[v.id] = d
+                    remaining.append(v)
+        
+        covered_ids: List[str] = []
+        chosen: List[Tower] = []
+                
+        while(len(chosen)<K and remaining):
+            best= None
+            for tower in remaining:
+                c_p, new_ids = self.graph_m_controller.calculete_c_p(tower, covered_ids)
+                if c_p <= 0:
+                    continue
+                s_p = c_p / (1 + d_t[tower.id] / d0)
+                candidate=(s_p, d_t[tower.id],tower.id)
+                if best is None or candidate[0]>best[0][0]:
+                    best=(candidate, tower, new_ids)
+                elif best[0][0]==candidate[0] and candidate[1]<best[0][1] :
+                    best=(candidate, tower, new_ids)
+                elif best[0][1]==candidate[1] and candidate[2]<best[0][2]:
+                    best=(candidate, tower, new_ids)
+                    
+            if best is None:
+                break # no hay torres para cubrir los corredores
+            
+            _, tower, new_ids = best
+            for i in new_ids:
+                if i not in covered_ids:
+                    covered_ids.append(i)
+                    
+            chosen.append(tower)
+            remaining.remove(tower)
+           
+        return chosen
+    
+    def calculate_d_t_p(self,tower:Tower,mst:List[Tuple[str,str,float]])->float:
+                
+        adj: Dict[str, List[Tuple[str, float]]] = {} #lista de adyacencias bidireccional en base al mst vertice: [(destino1, costo1),...]
+        for u, v, cost in mst:
+            adj.setdefault(u, []).append((v, cost))
+            adj.setdefault(v, []).append((u, cost))
+        
+        base_id = self.graph_e.get_base().id
+        queue: List[Tuple[str, float]] = [(base_id, 0.0)]#(base_id,d_t_p_actual) 
+        visited=[base_id]
+        while queue:
+            current, current_dist=queue.pop(0)
+            for neighbor, edge_cost in adj.get(current, []):
+                if neighbor==tower.id:
+                    return current_dist+edge_cost
+                if neighbor not in visited:
+                    visited.append(neighbor)
+                    queue.append((neighbor,current_dist+edge_cost))
+                        
+        return None #No existe la torre en el mst conectado a la base 
+    
+    def build_towers(self,towers:List[Tower])->None:
+        
+        for tower in towers:
+            vertex = self.graph_e.get_vertex_by_id(tower.id)
+            if isinstance(vertex,Tower):
+                vertex.build_tower()
+                    
