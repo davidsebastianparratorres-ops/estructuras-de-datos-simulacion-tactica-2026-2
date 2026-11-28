@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any,List
 
 from src.models.Scenery import Scenery
 from src.models.Parameters import Parameters
@@ -33,7 +33,7 @@ class ScenarioLoader:
         
         #para verificar keys del diccionario faltantes
         if not required_keys.issubset(data.keys()):
-            missing = required_keys = set(data.keys())
+            missing = required_keys - set(data.keys())
             raise ValueError(f"Missing required JSON sections: {missing}")
         
         parameters = ScenarioLoader._parse_parameters(data["parameters"])
@@ -41,7 +41,7 @@ class ScenarioLoader:
         graph_m = ScenarioLoader._parse_graph_m(data["graph_m"])
         convoy = ScenarioLoader._parse_convoy(data["convoy"])
         
-        entry_vertex = graph_m.get_entry_vertex()
+        entry_vertex = graph_m.get_entry()
         entry_vertex.machines.extend(convoy)
         
         return Scenery(graph_e=graph_e, graph_m=graph_m, parameters=parameters)
@@ -50,10 +50,15 @@ class ScenarioLoader:
     
     def _parse_parameters(raw: Dict[str,Any])->Parameters:
         
-        if raw["inicial_budget"]<0 or raw["max_towers_k"]<=0 or raw["d0_time_reference"] <=0 or raw["alpha_danger"]<=0 or raw["beta_height"<=0]:
+        if (raw["inicial_budget"]<0 
+            or raw["max_towers_k"]<=0 
+            or raw["d0_time_reference"] <=0 
+            or raw["alpha_danger"]<0 
+            or raw["beta_height"]<0):
             raise ValueError("Invalid numeric parameters: budget, K', and D0 must be positive.")
         
         return Parameters(
+            initial_budget=float(raw["inicial_budget"]),
             max_towers_k=int(raw["max_towers_k"]),
             d0_time_reference=float(raw["d0_time_reference"]),
             beta_height=float(raw["beta_height"]),
@@ -98,48 +103,45 @@ class ScenarioLoader:
             else:
                 raise ValueError(f"Unknown VertexE type '{vertice_type}' for vertex {vertice_id}")
             
-            if base_count != 1:
-                raise ValueError(f"G_E must contain exactly one base, found {base_count}.")
+        if base_count != 1:
+            raise ValueError(f"G_E must contain exactly one base, found {base_count}.")
             
         #parsear aristas
-        
+        edge_ids = set()
         for e in raw["edges"]:
+            edge_id = str(e["id"])
             orig, dest = str(e["origin"]), str(e["destiny"])
             if orig not in vertices or dest not in vertices:
                 raise ValueError(f"Edge {e['id']} connects non-existent vertices ({orig} -> {dest}).")
+            if edge_id in edge_ids:
+                raise ValueError(f"Duplicate edge ID in G_E: {edge_id}")
+            edge_ids.add(edge_id)
             
+            walk_time, moto_time = float(e["walk_time"]), float(e["moto_time"])
+            if walk_time <= 0 or moto_time <= 0:
+                raise ValueError(f"Edge {edge_id} must have positive walk_time and moto_time.")
             e_type=e["type"]
             
             if e_type == "road":
-                edge_obj= Road(
-                    id=str(e["id"]),
-                    origin=orig,
-                    destiny=dest,
-                    walk_time=float(e["walk_time"]),
-                    moto_time=float(e["moto_time"])
-                )
+                def build(o, d):    
+                    return Road(id=edge_id, origin=o, destiny=d, walk_time=walk_time, moto_time=moto_time)
             elif e_type == "bridge":
                 max_res =int(e["max_resistence"])    
                 if max_res<=0:
                     raise ValueError(f"Bridge {e['id']} must have positive resistence.")
-                edge_obj = Bridge(
-                    id=str(e["id"]),
-                    origin=orig,
-                    destiny=dest,
-                    walk_time=float(e["walk_time"]),
-                    moto_time=float(e["moto_time"]),
-                    max_resistence=max_res,
-                    currenly_resistence=max_res,
-                    aviable=True
-                )
+                def build(o, d):
+                            return Bridge(id=edge_id, origin=o, destiny=d, walk_time=walk_time, moto_time=moto_time,
+                                            max_resistence=max_res, currenly_resistence=max_res, aviable=True)
             else:
                 raise ValueError(f"Unknown Edge type '{e_type}' in G_E.")
             
+            #Each endpoint now stores an edge whose `destiny` is the OTHER end (same id).
+            # WARNING (design): Bridge state (resistence/aviable) now lives in two copies; the bridge logic
+            # must update both, or share a state object.
+            vertices[orig].edges.append(build(orig,dest))
+            vertices[dest].edges.append(build(dest,orig))
             
-            vertices[orig].edges.append(edge_obj)
-            vertices[dest].edges.append(edge_obj)
-            
-        return GraphE(vertexE=vertices)
+        return GraphE(vertex=list(vertices.values()))
         
     @staticmethod
     def _parse_graph_m(raw: Dict[str, Any]) -> GraphM:
@@ -166,33 +168,33 @@ class ScenarioLoader:
                 x_coord=float(v["x"]),
                 y_coord=float(v["y"]),
                 is_entry=is_entry,
-                is_exit=is_exit
+                is_exit=is_exit,
+                machines=[]
             )
 
         if entries != 1 or exits != 1:
             raise ValueError("G_M must have exactly one entry and one exit vertex.")
 
+        edge_ids=set()
         for e in raw["edges"]:
+            edge_id = str(e["id"])
             orig, dest = str(e["origin"]), str(e["destiny"])
             if orig not in vertices or dest not in vertices:
                 raise ValueError(f"Corridor {e['id']} connects non-existent vertices.")
-
+            if edge_id in edge_ids:
+                raise ValueError(f"Duplicate corridor ID in G_M: {edge_id}")
+            edge_ids.add(edge_id)
+            
             length, speed = float(e["length"]), float(e["speed"])
             if length <= 0 or speed <= 0:
                 raise ValueError(f"Corridor {e['id']} must have positive length and speed.")
 
-            corridor = EdgeM(
-                id=str(e["id"]),
-                origin=orig,
-                destiny=dest,
-                long=length,
-                speed=speed
-            )
+            
             # Add to both endpoints since G_M is undirected
-            vertices[orig].edges.append(corridor)
-            vertices[dest].edges.append(corridor)
+            vertices[orig].edges.append(EdgeM(id=edge_id, origin=orig, destiny=dest, long=length, speed=speed))
+            vertices[dest].edges.append(EdgeM(id=edge_id, origin=dest, destiny=orig, long=length, speed=speed))
 
-        return GraphM(vertexM=vertices)
+        return GraphM(vertex=list(vertices.values()))
     
     @staticmethod
     
@@ -204,7 +206,7 @@ class ScenarioLoader:
             TypeMachine.ROBOT_SOLDIER: (50, 50),
         }
         
-        machines: list[Machine] = []
+        machines: List[Machine] = []
         counter = 1
         
         for raw_type, count in raw.items():

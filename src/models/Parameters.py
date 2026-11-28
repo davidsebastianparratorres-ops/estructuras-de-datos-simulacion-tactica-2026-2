@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 @dataclass
 class Parameters:
+    initial_budget:float
     max_towers_k:int # section 4
     d0_time_reference:float # section 4
     beta_height: float # section 5

@@ -1,6 +1,6 @@
-from enum import enum
+from enum import Enum
 
-class TypeMachine(str,enum):
+class TypeMachine(str,Enum):
     
     TANK = "tank"
     TRUCK = "truck"
