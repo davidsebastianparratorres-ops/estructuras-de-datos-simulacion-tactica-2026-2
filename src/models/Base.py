@@ -1,7 +1,6 @@
 from dataclasses import dataclass, field
 from typing import Optional
 from src.models.VertexE import VertexE
-from src.controllers.EconomyManager import EconomyManager
 from src.models.Soldier import Soldier
 #from src.models.Budget import Budget
 from src.models.TypeSoldier import TypeSoldier
