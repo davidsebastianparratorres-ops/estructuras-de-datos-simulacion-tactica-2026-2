@@ -12,3 +12,8 @@ class Tower(VertexE):
     
     def build_tower(self):
         self.is_built = True
+
+    def has_capacity(self,count:int=1)->bool:
+        if (len(self.soldiers)+len(self.reserved_soldiers)+count):
+            return True
+        return False
