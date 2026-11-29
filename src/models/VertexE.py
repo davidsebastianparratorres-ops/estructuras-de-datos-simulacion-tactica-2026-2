@@ -12,7 +12,12 @@ class VertexE(Vertex):
     soldiers: List[Soldier] = field(default_factory=list)
     edges: List[Road] = field(default_factory=list)
     
-    
+    def remove_soldiers(self, soldiers:List[Soldier])->None:
+        if any(s not in self.soldiers for s in soldiers):
+            raise ValueError(f"One or more soldiers are not stationed at vertex '{self.id}'.")
+        for s in soldiers:
+            self.soldiers.remove(s)
+            
     def lower_cost_destiny(self,visited)->Tuple[str,str,float]:
         
         cost=float('inf')
