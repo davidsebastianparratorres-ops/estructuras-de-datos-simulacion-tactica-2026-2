@@ -1,24 +1,28 @@
-
-import heapq
+Event = tuple[float, int, str, object]
 
 
 class EventQueue:
+    def __init__(self) -> None:
+        self.events: list[Event] = []
+        self.next_id: int = 0
 
-    def __init__(self):
-        self.events = []
-        self.next_id = 0
-
-    def schedule(self, event_time: float, event_type: str, data=None) -> None:
-        heapq.heappush(
-            self.events,
-            (event_time, self.next_id, event_type, data)
-        )
+    def schedule(self, event_time: float, event_type: str, data: object = None) -> None:
+        """Insert an event in chronological order."""
+        event: Event = (event_time, self.next_id, event_type, data)
         self.next_id += 1
+        index: int = 0
 
-    def pop_ready(self, current_time: float) -> list:
-        ready = []
+        while index < len(self.events) and self.events[index][0] <= event_time:
+            index += 1
 
-        while self.events and self.events[0][0] <= current_time:
-            ready.append(heapq.heappop(self.events))
+        self.events.insert(index, event)
 
+    def pop_ready(self, current_time: float) -> list[Event]:
+        """Remove and return events ready to be processed."""
+        count: int = 0
+        while count < len(self.events) and self.events[count][0] <= current_time:
+            count += 1
+        ready: list[Event] = self.events[:count]
+        del self.events[:count]
+        
         return ready
