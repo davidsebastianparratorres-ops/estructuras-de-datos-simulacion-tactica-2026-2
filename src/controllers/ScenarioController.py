@@ -51,7 +51,7 @@ class ScenarioController:
         self.graph_e_controller = GraphEController(
             graph_e=self.scenario.graph_e,
             graph_m_controller=self.graph_m_controller,
-            moving_soldiers=[],
+            active_trips=[],
         )
 
         # 3. Ejecuta la preparación inicial del mapa
@@ -483,15 +483,16 @@ class ScenarioController:
                 }
             )
 
-        for soldier in self.graph_e_controller.moving_soldiers:
-            moving_soldiers.append(
-                {
-                    "id": soldier.id,
-                    "route": list(soldier.route),
-                    "remaining_time": soldier.remaining_edge_time,
-                    "waiting": soldier.current_edge is None,
-                }
-            )
+        for trip in self.graph_e_controller.active_trips:
+            for soldier in trip.soldiers:
+                moving_soldiers.append(
+                    {
+                        "id": soldier.id,
+                        "route": list(trip.route),
+                        "remaining_time": trip.remaining_edge_time,
+                        "waiting": trip.current_edge is None,
+                    }
+                )
 
         for arrival_time, _, event_type, data in self.event_queue.events:
             if event_type == "helicopter_arrival":

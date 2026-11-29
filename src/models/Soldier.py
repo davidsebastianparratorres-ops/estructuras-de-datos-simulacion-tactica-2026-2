@@ -11,8 +11,4 @@ class Soldier:
     damage: float
     frecuency: float
     in_transit: bool = False
-    route: List[str] = field(default_factory=list)
-    transport_mode: TransportMode = None
-    current_edge: Road = None
-    remaining_edge_time: float = 0.0
-    motorcycle_id: Optional[int] = None
+    
