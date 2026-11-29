@@ -11,11 +11,20 @@ from typing import List, Tuple, Dict
 
 class GraphEController:
 
-    def __init__(self, graph_e: GraphE, graph_m_controller: GraphMController, moving_soldiers: List[Soldier]):
+    
+    def __init__(
+        self,
+        graph_e: GraphE,
+        graph_m_controller: GraphMController,
+        moving_soldiers: List[Soldier],
+    ):
 
         self.graph_e = graph_e
         self.graph_m_controller = graph_m_controller
-        self.moving_soldiers=moving_soldiers if moving_soldiers is not None else []
+        self.moving_soldiers = moving_soldiers if moving_soldiers is not None else []
+        self.next_motorcycle_id = 0
+    
+
 
     def build_mst_prim(self) -> List[Tuple[str, str, float]]:
         """Builds the Minimum Spanning Tree (T_E) returning a list of (origin, destiny, cost)."""
@@ -131,16 +140,16 @@ class GraphEController:
                 vertex.build_tower()
 
     def request_ground_move(
-        self, soldiers: List[Soldier], origin:str, target:str, mode: TransportMode
+        self, soldiers: List[Soldier], origin: str, target: str, mode: TransportMode
     ):
         # verificar si es movimiento valido
         # valida que existen los vertices, la funcion devuelve ValueError si no los encuentra
         v_origin = self.graph_e.get_vertex_by_id(origin)
         v_target = self.graph_e.get_vertex_by_id(target)
 
-        if origin==target:
+        if origin == target:
             raise ValueError("Origin and target must be different vertices.")
-        if len(soldiers)==0:
+        if len(soldiers) == 0:
             raise ValueError("At least one soldier is required.")
         if len({s.id for s in soldiers}) != len(soldiers):
             raise ValueError("The same soldier cannot be listed twice.")
@@ -180,19 +189,29 @@ class GraphEController:
         v_origin.remove_soldiers(soldiers)
         if isinstance(v_target, Tower):
             v_target.reserve_soldiers(soldiers)
+
         
-        first_edge=self._get_edge_between(v_origin,path[1],mode)
-        first_edge_time=first_edge.get_travel_time(mode)
+        first_edge = self._get_edge_between(v_origin, path[1], mode)
+        first_edge_time = first_edge.get_travel_time(mode)
+
+        # Los pasajeros de una misma solicitud comparten motocicleta.
+        motorcycle_id = None
+        if mode == TransportMode.MOTO:
+            motorcycle_id = self.next_motorcycle_id
+            self.next_motorcycle_id += 1
+
         for s in soldiers:
-            s.in_transit=True
-            s.route=list(path)
-            s.transport_mode=mode
-            s.current_edge=first_edge
-            s.remaining_edge_time=first_edge_time
-            
+            s.motorcycle_id = motorcycle_id
+            s.in_transit = True
+            s.route = list(path)
+            s.transport_mode = mode
+            s.current_edge = first_edge
+            s.remaining_edge_time = first_edge_time
+
             self.moving_soldiers.append(s)
 
-    def dijkstra_path_move(self, origin:str, target:str, mode: TransportMode) -> List:
+
+    def dijkstra_path_move(self, origin: str, target: str, mode: TransportMode) -> List:
 
         distance = {}
         visited = []
@@ -236,11 +255,10 @@ class GraphEController:
                 destiny = edge.destiny
                 cost = edge.get_travel_time(mode)
                 new_time = lower_time + cost
-                if (
-                    new_time < distance[destiny][0]
-                    or (new_time == distance[destiny][0]
+                if new_time < distance[destiny][0] or (
+                    new_time == distance[destiny][0]
                     and distance[destiny] is not None
-                    and lower_id < distance[destiny][1])
+                    and lower_id < distance[destiny][1]
                 ):
                     distance[destiny] = (new_time, lower_id)
 
@@ -256,21 +274,29 @@ class GraphEController:
 
         path.reverse()
         return path
-            
-    def _get_edge_between(self, vertex: VertexE, next_id: str, mode: TransportMode) -> Road:
+
+    def _get_edge_between(
+        self, vertex: VertexE, next_id: str, mode: TransportMode
+    ) -> Road:
         best_edge: Road = None
-        best_time = float('inf')
+        best_time = float("inf")
 
         for edge in vertex.edges:
             if edge.destiny != next_id:
                 continue
 
-            if mode == TransportMode.WALK and (edge.walk_time is None or edge.walk_time <= 0):
+            if mode == TransportMode.WALK and (
+                edge.walk_time is None or edge.walk_time <= 0
+            ):
                 continue
-            elif mode == TransportMode.MOTO and (edge.moto_time is None or edge.moto_time <= 0):
+            elif mode == TransportMode.MOTO and (
+                edge.moto_time is None or edge.moto_time <= 0
+            ):
                 continue
 
-            if isinstance(edge, Bridge) and (edge.currenly_resistence <= 0 or not edge.aviable):
+            if isinstance(edge, Bridge) and (
+                edge.currenly_resistence <= 0 or not edge.aviable
+            ):
                 continue
 
             travel_time = edge.get_travel_time(mode)
@@ -284,96 +310,168 @@ class GraphEController:
             )
 
         return best_edge
+
+    def _get_bridge_copies(self, bridge: Bridge) -> List[Bridge]:
+        """Find both directions of the same bridge."""
+        copies = []
+
+        for vertex_id in (bridge.origin, bridge.destiny):
+            vertex = self.graph_e.get_vertex_by_id(vertex_id)
+
+            for edge in vertex.edges:
+                if isinstance(edge, Bridge) and edge.id == bridge.id:
+                    copies.append(edge)
+
+        return copies
+
+    def _degrade_bridge(self, bridge: Bridge) -> bool:
+        
+        """Reduce bridge resistance and report a collapse."""
+        if bridge.currenly_resistence <= 0 or not bridge.aviable:
+            return False
+
+        resistance = bridge.currenly_resistence - 1
+
+        for edge in self._get_bridge_copies(bridge):
+            edge.currenly_resistence = resistance
+            edge.aviable = resistance > 0
+
+        return resistance == 0
+
+
+    def register_bridge_crossing(self, bridge: Bridge) -> bool:
+        """Register one completed motorcycle crossing."""
+        return self._degrade_bridge(bridge)
+
     
-    def update_ground_movements(self, dt: float=1.0)-> List[Bridge]:
-        
-        collapsed_bridges:List[Bridge] = []
-        
+    def rebuild_bridge(self, bridge: Bridge) -> None:
+        """Restore both directions of a collapsed bridge."""
+        for edge in self._get_bridge_copies(bridge):
+            edge.currenly_resistence = edge.max_resistence
+            edge.aviable = True
+
+    
+    def update_ground_movements(self, dt: float = 1.0) -> List[Bridge]:
+        """Update ground movements and register bridge wear."""
+
+        collapsed_bridges: List[Bridge] = []
+        finished_soldiers = []
+        registered_crossings = set()
+
+        # Finish current crossings before starting new ones.
         for s in list(self.moving_soldiers):
-            if s.current_edge is None: #esta detenido esperando que reconstruyan el puente
+            if s.current_edge is None:
                 continue
-            s.remaining_edge_time-=dt
-            
-            #Aun no ha terminado de recorrer su arista 
-            if s.remaining_edge_time >0:
+
+            s.remaining_edge_time -= dt
+
+            if s.remaining_edge_time > 0:
                 continue
-            
-            #Termino de cruzar la arista actual
+
+            finished_soldiers.append(s)
             finished_edge = s.current_edge
-            #si es arista puente, el medio de transporte es moto y se colapsa el puente despues de pasar la moto
-            if isinstance(finished_edge,Bridge) and s.transport_mode == TransportMode.MOTO:
-                 # TODO (dynamic-bridges module): PDF section 8 says each MOTORCYCLE that finishes crossing wears
-                # the bridge by ONE, whatever the number of occupants. This loop is per soldier, so two soldiers
-                # on the same motorcycle currently call _degrade_bridge twice. The rule needs to know which
-                # soldiers share a vehicle; that is for the bridges module to decide (see
-                # test_two_soldiers_on_one_moto_wear_the_bridge_only_once, marked xfail until then).
-                # _degrade_bridge must also: do nothing and return False if the bridge is already collapsed
-                # (a crossing started earlier), so the resistance never goes below 0, and wear every stored
-                # copy of the undirected bridge.
-                if self._degrade_bridge(finished_edge) and finished_edge not in collapsed_bridges:
-                     collapsed_bridges.append(finished_edge)
-            
-            # Avanza al siguiente vértice en su lista de ruta
+
+            if (
+                isinstance(finished_edge, Bridge)
+                and s.transport_mode == TransportMode.MOTO
+            ):
+                motorcycle_id = s.motorcycle_id
+
+                if motorcycle_id is None:
+                    motorcycle_id = s.id
+
+                crossing = (motorcycle_id, finished_edge.id)
+
+                if crossing not in registered_crossings:
+                    registered_crossings.add(crossing)
+
+                    if self.register_bridge_crossing(finished_edge):
+                        collapsed_bridges.append(finished_edge)
+
+        # Continue routes using the updated bridge states.
+        for s in finished_soldiers:
+
+            # Avanza al siguiente vertice de su ruta.
             s.route.pop(0)
             current_vertex = self.graph_e.get_vertex_by_id(s.route[0])
-            
-            #llego al destino final
-            if len(s.route)==1:
-                if isinstance(current_vertex,Tower):
+
+            # Llego al destino final.
+            if len(s.route) == 1:
+                if isinstance(current_vertex, Tower):
                     current_vertex.confirm_arrival([s])
                 else:
                     current_vertex.soldiers.append(s)
-                    
+
                 s.in_transit = False
                 s.route = []
                 s.transport_mode = None
+                s.motorcycle_id = None
                 s.current_edge = None
                 s.remaining_edge_time = 0.0
                 self.moving_soldiers.remove(s)
                 continue
-            
-            #si faltan tramos, busca el siguiente en su ruta
-            next_id=s.route[1]
-            
+
+            # Busca el siguiente tramo de la ruta.
+            next_id = s.route[1]
+
             try:
-                next_edge = self._get_edge_between(current_vertex,next_id, s.transport_mode)
-                s.current_edge=next_edge
-                s.remaining_edge_time = next_edge.get_travel_time(s.transport_mode)
+                next_edge = self._get_edge_between(
+                    current_vertex, next_id, s.transport_mode
+                )
+                s.current_edge = next_edge
+                s.remaining_edge_time = next_edge.get_travel_time(
+                    s.transport_mode
+                )
+
             except ValueError:
-                # El puente del siguiente tramo colapsó antes de entrar: intentar desvío
-                new_path = self.dijkstra_path_move(current_vertex.id,s.route[-1], s.transport_mode)
-                
+                # Si el puente colapso, intenta buscar otra ruta.
+                new_path = self.dijkstra_path_move(
+                    current_vertex.id, s.route[-1], s.transport_mode
+                )
+
                 if new_path is not None:
                     s.route = new_path
-                    next_edge = self._get_edge_between(current_vertex,new_path[1],s.transport_mode)
+                    next_edge = self._get_edge_between(
+                        current_vertex, new_path[1], s.transport_mode
+                    )
                     s.current_edge = next_edge
-                    s.remaining_edge_time = next_edge.get_travel_time(s.transport_mode)
+                    s.remaining_edge_time = next_edge.get_travel_time(
+                        s.transport_mode
+                    )
                 else:
-                    #sin ruta alternativa, se detiene el soldado esperando nueva ruta
-                    s.current_edge=None
-                    s.remaining_edge_time=0.0
+                    # Espera hasta que se restablezca la conectividad.
+                    s.current_edge = None
+                    s.remaining_edge_time = 0.0
+
         return collapsed_bridges
-    
-    def on_connectivity_changed(self)->None:
-        
+
+
+    def on_connectivity_changed(self) -> None:
+
         for s in self.moving_soldiers:
-            if s.current_edge is None: #Estaba detenido esperando
-                new_path=self.dijkstra_path_move(s.route[0],s.route[-1], s.transport_mode)
+            if s.current_edge is None:  # Estaba detenido esperando
+                new_path = self.dijkstra_path_move(
+                    s.route[0], s.route[-1], s.transport_mode
+                )
                 if new_path is not None:
                     s.route = new_path
                     current_v = self.graph_e.get_vertex_by_id(s.route[0])
-                    next_edge = self._get_edge_between(current_v,new_path[1],s.transport_mode)
+                    next_edge = self._get_edge_between(
+                        current_v, new_path[1], s.transport_mode
+                    )
                     s.current_edge = next_edge
                     s.remaining_edge_time = next_edge.get_travel_time(s.transport_mode)
                 continue
-            #tramo en curso    
-            if len(s.route)>2: 
-                #si la ruta del soldado es 2 significa que solo le queda un tramo, por lo tanto que sea mayor a dos indica 
-                #que le queda mas de un tramo todavia, el cual puede ser afectado por el cambio de conectividad de un puente
+            # tramo en curso
+            if len(s.route) > 2:
+                # si la ruta del soldado es 2 significa que solo le queda un tramo, por lo tanto que sea mayor a dos indica
+                # que le queda mas de un tramo todavia, el cual puede ser afectado por el cambio de conectividad de un puente
                 next_node_id = s.route[1]
-                new_path = self.dijkstra_path_move(next_node_id,s.route[-1], s.transport_mode)
+                new_path = self.dijkstra_path_move(
+                    next_node_id, s.route[-1], s.transport_mode
+                )
                 if new_path is not None:
-                    s.route = [s.route[0]]+new_path
+                    s.route = [s.route[0]] + new_path
                 else:
                     # sigue con el tramo en el que estaba y se queda esperando en next_nodo_id porque no tiene conectividad hasta el target
-                    s.route = [s.route[0],next_node_id,s.route[-1]]
+                    s.route = [s.route[0], next_node_id, s.route[-1]]
