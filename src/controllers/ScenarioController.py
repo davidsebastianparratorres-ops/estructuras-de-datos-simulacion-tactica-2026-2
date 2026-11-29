@@ -31,11 +31,13 @@ class ScenarioController:
         self._update_convoy_handler: Callable[[int], None] | None = None
         self._combat_handler: Callable[[int], None] | None = None
         self._convoy_status_handler: Callable[[], tuple[int, bool]] | None = None
+        self.event_log: list[dict[str, int | str]] = []
 
     def initialize_scenario(self, json_path: str) -> None:
         # 1. Solo parsea e instancia los modelos
         self.scenario = ScenarioLoader.load_from_file(json_path)
         self.clock.reset()
+        self.event_log.clear()
         self.simulation_result = None
         self.event_queue = EventQueue()
         self.available_repair_workers = self.scenario.parameters.repair_workers_total
@@ -70,28 +72,40 @@ class ScenarioController:
         )
 
         self.graph_e_controller.build_towers(towers_selected)
+        self.log_event("scenario_initialized", "Escenario inicializado correctamente.")
 
     def _start_pending_repairs(self) -> None:
-        """Assign available workers to waiting bridges."""
+        """Start pending repairs when enough workers are available."""
 
         parameters = self.scenario.parameters
-        required = parameters.bridge_rebuild_workers
+        required: int = parameters.bridge_rebuild_workers
 
         while self.waiting_bridges and self.available_repair_workers >= required:
-            bridge = self.waiting_bridges.pop(0)
+            bridge: Bridge = self.waiting_bridges.pop(0)
+
             self.available_repair_workers -= required
 
-            rebuild_time = self.clock.current_time + parameters.bridge_rebuild_time
+            rebuild_time: float = (
+                self.clock.current_time + parameters.bridge_rebuild_time
+            )
 
             self.event_queue.schedule(rebuild_time, "bridge_rebuild", bridge)
 
+            self.log_event(
+                "bridge_repair_started",
+                f"Inició la reconstrucción del puente {bridge.id}.",
+            )
+
     def register_bridge_crossing(self, bridge: Bridge) -> bool:
-        """Register an external completed motorcycle crossing."""
+        """Register a crossing and schedule repairs if needed."""
+
         self._ensure_simulation_active()
 
-        collapsed = self.graph_e_controller.register_bridge_crossing(bridge)
+        collapsed: bool = self.graph_e_controller.register_bridge_crossing(bridge)
 
         if collapsed:
+            self.log_event("bridge_collapsed", f"El puente {bridge.id} ha colapsado.")
+
             self.waiting_bridges.append(bridge)
             self._start_pending_repairs()
             self.graph_e_controller.on_connectivity_changed()
@@ -106,6 +120,8 @@ class ScenarioController:
         # David: estos puentes ya perdieron resistencia
         # en el controlador de desplazamientos terrestres.
         self.waiting_bridges.extend(collapsed)
+        for bridge in collapsed:
+            self.log_event("bridge_collapsed", f"El puente {bridge.id} ha colapsado.")
 
         connectivity_changed: bool = bool(collapsed)
 
@@ -236,6 +252,11 @@ class ScenarioController:
             "helicopter_arrival",
             (helicopter, target, list(soldiers), reserved),
         )
+        self.log_event(
+            "helicopter_departure",
+            f"El helicóptero {helicopter.id} salió de {origin.id} "
+            f"hacia {target.id} con {len(soldiers)} pasajeros.",
+        )
 
     def _complete_helicopter_arrival(
         self,
@@ -267,6 +288,11 @@ class ScenarioController:
 
         for soldier in arrived:
             soldier.in_transit = False
+        self.log_event(
+            "helicopter_arrival",
+            f"El helicóptero {helicopter.id} llegó a {target.id}. "
+            f"Desembarcaron {len(arrived)} pasajeros.",
+        )
 
         if remaining:
             next_target: VertexE = self._next_helicopter_target(target)
@@ -274,6 +300,11 @@ class ScenarioController:
             self._schedule_helicopter_leg(helicopter, remaining, target, next_target)
         else:
             helicopter.finish_operation()
+
+            self.log_event(
+                "helicopter_finished",
+                f"El helicóptero {helicopter.id} terminó su operación.",
+            )
 
     def _process_scheduled_events(self) -> bool:
         """Process ready events and report changes in connectivity."""
@@ -294,6 +325,9 @@ class ScenarioController:
                     )
 
                     connectivity_changed = True
+                    self.log_event(
+                        "bridge_rebuilt", f"El puente {data.id} fue reconstruido."
+                    )
 
                 elif event_type == "helicopter_arrival":
                     self._complete_helicopter_arrival(*data)
@@ -356,7 +390,7 @@ class ScenarioController:
     def _update_simulation_result(
         self, living_machines: int, reached_exit: bool
     ) -> None:
-        """Evaluate the simulation end conditions in priority order."""
+        """Evaluate and register the simulation result."""
 
         if self.simulation_result is not None:
             return
@@ -364,11 +398,19 @@ class ScenarioController:
         if living_machines == 0:
             self.simulation_result = "victory_elimination"
 
+            self.log_event("simulation_finished", "Victoria por eliminación.")
+
         elif reached_exit:
             self.simulation_result = "defeat"
 
+            self.log_event(
+                "simulation_finished", "Derrota: una máquina llegó a la salida."
+            )
+
         elif self.clock.current_time >= 300:
             self.simulation_result = "victory_resistance"
+
+            self.log_event("simulation_finished", "Victoria por resistencia.")
 
     def connect_simulation_handlers(
         self,
@@ -523,6 +565,7 @@ class ScenarioController:
             "available_repair_workers": self.available_repair_workers,
             "waiting_bridges": [b.id for b in self.waiting_bridges],
             "convoy": convoy,
+            "event_log": self.get_event_log(),
         }
 
     def _ensure_simulation_active(self) -> None:
@@ -547,3 +590,19 @@ class ScenarioController:
         # David: reutilizamos el metodo existente sin duplicar
         # la navegacion ni la validacion de rutas.
         self.graph_e_controller.request_ground_move(soldiers, origin, target, mode)
+
+    def log_event(self, event_type: str, message: str) -> None:
+        """Register an event with its logical timestamp."""
+
+        self.event_log.append(
+            {"time": self.clock.current_time, "type": event_type, "message": message}
+        )
+
+    def get_event_log(self) -> list[dict[str, int | str]]:
+        """Return an independent copy of the event log."""
+
+        return [event.copy() for event in self.event_log]
+
+    # Integrante 2: utilizar log_event() para registrar
+    # compras, recompensas, decisiones del convoy,
+    # ataques y eliminaciones de maquinas.
