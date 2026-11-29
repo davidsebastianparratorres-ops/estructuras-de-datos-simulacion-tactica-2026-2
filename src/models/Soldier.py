@@ -1,8 +1,6 @@
 
-from dataclasses import dataclass, field
-from typing import List, Optional
-from src.models.TransportMode import TransportMode
-from src.models.Road import Road
+from dataclasses import dataclass
+
 @dataclass
 class Soldier:
     id: str

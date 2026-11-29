@@ -1,12 +1,14 @@
 
 from dataclasses import dataclass, field
 from math import hypot, isfinite
-from src.models.Vehicle import Vehicle
 from src.models.VertexE import VertexE
 
 
 @dataclass
-class Helicopter(Vehicle):
+class Helicopter:
+    id: str
+    capacity: int
+    availability: bool
     speed: float
     max_uses: int
     cost: float
