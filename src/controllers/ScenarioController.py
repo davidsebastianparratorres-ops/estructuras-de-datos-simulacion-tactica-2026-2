@@ -14,6 +14,8 @@ from src.models.Base import Base
 from src.models.Heliport import Heliport
 from src.models.TransportMode import TransportMode
 from src.models.Tower import Tower
+from src.models.Event import Event
+from src.models.EventType import EventType
 
 
 class ScenarioController:
@@ -89,7 +91,7 @@ class ScenarioController:
                 self.clock.current_time + parameters.bridge_rebuild_time
             )
 
-            self.event_queue.schedule(rebuild_time, "bridge_rebuild", bridge)
+            self.event_queue.schedule(rebuild_time, EventType.BRIDGE_REBUILD, bridge)
 
             self.log_event(
                 "bridge_repair_started",
@@ -249,7 +251,7 @@ class ScenarioController:
 
         self.event_queue.schedule(
             arrival_time,
-            "helicopter_arrival",
+            EventType.HELICOPTER_ARRIVAL,
             (helicopter, target, list(soldiers), reserved),
         )
         self.log_event(
@@ -311,29 +313,32 @@ class ScenarioController:
 
         connectivity_changed: bool = False
 
-        ready: list = self.event_queue.pop_ready(self.clock.current_time)
+        ready: list[Event] = self.event_queue.pop_ready(self.clock.current_time)
 
         while ready:
 
-            for _, _, event_type, data in ready:
+            for event in ready:
 
-                if event_type == "bridge_rebuild":
-                    self.graph_e_controller.rebuild_bridge(data)
+                if event.event_type == EventType.BRIDGE_REBUILD:
+                    bridge = event.data
+
+                    self.graph_e_controller.rebuild_bridge(bridge)
 
                     self.available_repair_workers += (
                         self.scenario.parameters.bridge_rebuild_workers
                     )
 
                     connectivity_changed = True
+
                     self.log_event(
-                        "bridge_rebuilt", f"El puente {data.id} fue reconstruido."
+                        "bridge_rebuilt", f"El puente {bridge.id} fue reconstruido."
                     )
 
-                elif event_type == "helicopter_arrival":
-                    self._complete_helicopter_arrival(*data)
+                elif event.event_type == EventType.HELICOPTER_ARRIVAL:
+                    self._complete_helicopter_arrival(*event.data)
 
                 else:
-                    raise ValueError(f"Tipo de evento desconocido: {event_type}")
+                    raise ValueError(f"Tipo de evento desconocido: {event.event_type}")
 
             ready = self.event_queue.pop_ready(self.clock.current_time)
 
@@ -536,15 +541,15 @@ class ScenarioController:
                     }
                 )
 
-        for arrival_time, _, event_type, data in self.event_queue.events:
-            if event_type == "helicopter_arrival":
-                helicopter, target, passengers, reserved = data
+        for event in self.event_queue.events:
+            if event.event_type == EventType.HELICOPTER_ARRIVAL:
+                helicopter, target, passengers, reserved = event.data
 
                 flights.append(
                     {
                         "helicopter_id": helicopter.id,
                         "target": target.id,
-                        "arrival_time": arrival_time,
+                        "arrival_time": event.event_time,
                         "passengers": [s.id for s in passengers],
                     }
                 )
