@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass, field
 from math import isfinite
 from src.models.GraphE import GraphE
@@ -22,8 +21,39 @@ class Scenery:
             not isfinite(self.parameters.initial_budget)
             or self.parameters.initial_budget < 0
         ):
-            raise ValueError(
-                "El presupuesto inicial debe ser finito y no negativo."
-            )
+            raise ValueError("El presupuesto inicial debe ser finito y no negativo.")
 
         self.available_budget = self.parameters.initial_budget
+
+    def spend_budget(self, amount: float) -> None:
+        """Deduct an expense from the shared budget."""
+
+        if not isfinite(amount) or amount < 0:
+            raise ValueError("El costo debe ser finito y no negativo.")
+
+        if amount > self.available_budget:
+            raise ValueError("Presupuesto insuficiente.")
+
+        self.available_budget -= amount
+
+    def credit_budget(self, amount: float) -> None:
+        """Add income to the shared budget."""
+
+        if not isfinite(amount) or amount < 0:
+            raise ValueError("El ingreso debe ser finito y no negativo.")
+
+        new_budget: float = self.available_budget + amount
+
+        if not isfinite(new_budget):
+            raise ValueError("El presupuesto resultante debe ser finito.")
+
+        self.available_budget = new_budget
+
+     # Integrante 2: utilizar spend_budget(soldier.cost)
+    # cuando se autorice la compra de un soldado.
+
+    # Integrante 2: utilizar credit_budget(machine.reward)
+    # cuando una maquina sea eliminada por primera vez.
+
+    # Las compras, recompensas y vuelos deben utilizar
+    # available_budget. No crear otro saldo independiente.
