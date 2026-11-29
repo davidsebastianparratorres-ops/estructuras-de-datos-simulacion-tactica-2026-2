@@ -8,3 +8,5 @@ class Parameters:
     beta_height: float # section 5
     alpha_danger:float # section 6
     bridge_rebuild_time:float # section 3 and 8
+    repair_workers_total: int = 1
+    bridge_rebuild_workers: int = 1

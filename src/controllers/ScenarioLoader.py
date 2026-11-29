@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 from typing import Dict, Any,List
 
@@ -57,14 +58,32 @@ class ScenarioLoader:
             or raw["beta_height"]<0):
             raise ValueError("Invalid numeric parameters: budget, K', and D0 must be positive.")
         
+        
+        rebuild_time = float(raw["bridge_rebuild_time"])
+        total_workers = raw.get("repair_workers_total", 1)
+        required_workers = raw.get("bridge_rebuild_workers", 1)
+
+        if not math.isfinite(rebuild_time) or rebuild_time <= 0:
+            raise ValueError("Bridge rebuild time must be positive and finite.")
+
+        if (
+            type(total_workers) is not int
+            or type(required_workers) is not int
+            or not 1 <= required_workers <= total_workers
+        ):
+            raise ValueError("Invalid number of bridge repair workers.")
+
         return Parameters(
             initial_budget=float(raw["inicial_budget"]),
             max_towers_k=int(raw["max_towers_k"]),
             d0_time_reference=float(raw["d0_time_reference"]),
             beta_height=float(raw["beta_height"]),
             alpha_danger=float(raw["alpha_danger"]),
-            bridge_rebuild_time=float(raw["bridge_rebuild_time"])            
+            bridge_rebuild_time=rebuild_time,
+            repair_workers_total=total_workers,
+            bridge_rebuild_workers=required_workers
         )
+
     
     @staticmethod
     
