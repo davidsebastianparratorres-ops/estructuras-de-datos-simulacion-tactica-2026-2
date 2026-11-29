@@ -23,7 +23,7 @@ class VertexE(Vertex):
         cost=float('inf')
         destiny=None
         for e in self.edges:
-            if e.destiny not in visited:
+            if e.destiny not in visited and e.get_walk_time() is not None:
                 if (e.get_walk_time()<cost 
                     or (e.get_walk_time()==cost and destiny is not None and e.destiny<destiny)):#desempate lexicografico
                     cost=e.get_walk_time()

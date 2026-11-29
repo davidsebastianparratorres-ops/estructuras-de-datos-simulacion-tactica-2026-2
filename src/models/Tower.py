@@ -15,7 +15,7 @@ class Tower(VertexE):
 
     def has_capacity(self,count:int=1)->bool:
         
-        return(len(self.soldiers)+len(self.reserved_soldiers)+count)>=3
+        return(len(self.soldiers)+len(self.reserved_soldiers)+count)<=3
     
     def reserve_soldiers(self,soldiers:List[Soldier])->None:
         
