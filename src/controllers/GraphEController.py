@@ -15,7 +15,7 @@ class GraphEController:
 
         self.graph_e = graph_e
         self.graph_m_controller = graph_m_controller
-        self.moving_soldiers=moving_soldiers
+        self.moving_soldiers=moving_soldiers if moving_soldiers is not None else []
 
     def build_mst_prim(self) -> List[Tuple[str, str, float]]:
         """Builds the Minimum Spanning Tree (T_E) returning a list of (origin, destiny, cost)."""
@@ -81,10 +81,11 @@ class GraphEController:
                 candidate = (s_p, d_t[tower.id], tower.id)
                 if best is None or candidate[0] > best[0][0]:
                     best = (candidate, tower, new_ids)
-                elif best[0][0] == candidate[0] and candidate[1] < best[0][1]:
-                    best = (candidate, tower, new_ids)
-                elif best[0][1] == candidate[1] and candidate[2] < best[0][2]:
-                    best = (candidate, tower, new_ids)
+                elif best[0][0] == candidate[0]:
+                    if candidate[1] < best[0][1]:
+                        best = (candidate, tower, new_ids)
+                    elif best[0][1] == candidate[1] and candidate[2] < best[0][2]:
+                        best = (candidate, tower, new_ids)
 
             if best is None:
                 break  # no hay torres para cubrir los corredores
@@ -135,8 +136,14 @@ class GraphEController:
         # verificar si es movimiento valido
         # valida que existen los vertices, la funcion devuelve ValueError si no los encuentra
         v_origin = self.graph_e.get_vertex_by_id(origin)
-        self.graph_e.get_vertex_by_id(target)
+        v_target = self.graph_e.get_vertex_by_id(target)
 
+        if origin==target:
+            raise ValueError("Origin and target must be different vertices.")
+        if len(soldiers)==0:
+            raise ValueError("At least one soldier is required.")
+        if len({s.id for s in soldiers}) != len(soldiers):
+            raise ValueError("The same soldier cannot be listed twice.")
         if mode == TransportMode.WALK and len(soldiers) != 1:
             raise ValueError(
                 "Mode of transport not compatible; only a soldier can travel on foot."
@@ -146,17 +153,17 @@ class GraphEController:
                 "Transport mode not supported; a maximum of two soldiers can travel by motorcycle."
             )
 
-        if isinstance(target, Tower):
-            if not target.is_built:
-                raise ValueError(f"Target tower '{target.id}' is not built yet.")
-            if not target.has_capacity(len(soldiers)):
+        if isinstance(v_target, Tower):
+            if not v_target.is_built:
+                raise ValueError(f"Target tower '{v_target.id}' is not built yet.")
+            if not v_target.has_capacity(len(soldiers)):
                 raise ValueError(
-                    f"Target tower '{target.id}' has no capacity for {len(soldiers)} soldier(s)."
+                    f"Target tower '{v_target.id}' has no capacity for {len(soldiers)} soldier(s)."
                 )
 
         for s in soldiers:
             if s.in_transit:
-                raise ValueError(f"Thue soldier {s.id} is in transit")
+                raise ValueError(f"The soldier {s.id} is in transit")
             if s not in v_origin.soldiers:
                 raise ValueError(
                     f"The soldier {s.id} is not at the origin vertex {v_origin.id}."
@@ -165,14 +172,14 @@ class GraphEController:
         path = self.dijkstra_path_move(origin, target, mode)
         if path is None:
             raise ValueError(
-                "No valid path found from '{origin}' to '{target}' using mode '{mode.value}'."
+                f"No valid path found from '{origin}' to '{target}' using mode '{mode.value}'."
             )
 
         # despues de que todo pase
 
-        self.graph_e.get_vertex_by_id(origin).remove_soldiers(soldiers)
-        if isinstance(target, Tower):
-            target.remove_soldiers(soldiers)
+        v_origin.remove_soldiers(soldiers)
+        if isinstance(v_target, Tower):
+            v_target.reserve_soldiers(soldiers)
         
         first_edge=self._get_edge_between(v_origin,path[1],mode)
         first_edge_time=first_edge.get_travel_time(mode)
@@ -182,6 +189,8 @@ class GraphEController:
             s.transport_mode=mode
             s.current_edge=first_edge
             s.remaining_edge_time=first_edge_time
+            
+            self.moving_soldiers.append(s)
 
     def dijkstra_path_move(self, origin:str, target:str, mode: TransportMode) -> List:
 
@@ -229,25 +238,24 @@ class GraphEController:
                 new_time = lower_time + cost
                 if (
                     new_time < distance[destiny][0]
-                    or new_time == distance[destiny][0]
+                    or (new_time == distance[destiny][0]
                     and distance[destiny] is not None
-                    and lower_id < distance[destiny][1]
+                    and lower_id < distance[destiny][1])
                 ):
                     distance[destiny] = (new_time, lower_id)
 
-                if distance[target][0] == float("inf"):
-                    return None
+        if distance[target][0] == float("inf"):
+            return None
 
-                # reconstruir camino:
-                path = []
-                curr_id = target
+        path = []
+        curr_id = target
 
-                while curr_id is not None:
-                    path.append(curr_id)
-                    curr_id = distance[curr_id][1]
+        while curr_id is not None:
+            path.append(curr_id)
+            curr_id = distance[curr_id][1]
 
-                path.reverse()
-                return path
+        path.reverse()
+        return path
             
     def _get_edge_between(self, vertex: VertexE, next_id: str, mode: TransportMode) -> Road:
         best_edge: Road = None
@@ -294,6 +302,14 @@ class GraphEController:
             finished_edge = s.current_edge
             #si es arista puente, el medio de transporte es moto y se colapsa el puente despues de pasar la moto
             if isinstance(finished_edge,Bridge) and s.transport_mode == TransportMode.MOTO:
+                 # TODO (dynamic-bridges module): PDF section 8 says each MOTORCYCLE that finishes crossing wears
+                # the bridge by ONE, whatever the number of occupants. This loop is per soldier, so two soldiers
+                # on the same motorcycle currently call _degrade_bridge twice. The rule needs to know which
+                # soldiers share a vehicle; that is for the bridges module to decide (see
+                # test_two_soldiers_on_one_moto_wear_the_bridge_only_once, marked xfail until then).
+                # _degrade_bridge must also: do nothing and return False if the bridge is already collapsed
+                # (a crossing started earlier), so the resistance never goes below 0, and wear every stored
+                # copy of the undirected bridge.
                 if self._degrade_bridge(finished_edge) and finished_edge not in collapsed_bridges:
                      collapsed_bridges.append(finished_edge)
             
@@ -308,7 +324,7 @@ class GraphEController:
                 else:
                     current_vertex.soldiers.append(s)
                     
-                s.is_transit = False
+                s.in_transit = False
                 s.route = []
                 s.transport_mode = None
                 s.current_edge = None
@@ -338,18 +354,18 @@ class GraphEController:
                     s.remaining_edge_time=0.0
         return collapsed_bridges
     
-    def on_conectivity_changed(self)->None:
+    def on_connectivity_changed(self)->None:
         
         for s in self.moving_soldiers:
             if s.current_edge is None: #Estaba detenido esperando
-                new_path=self.dijkstra_path_move(s.route[1],s.route[-1], s.transport_mode)
+                new_path=self.dijkstra_path_move(s.route[0],s.route[-1], s.transport_mode)
                 if new_path is not None:
                     s.route = new_path
                     current_v = self.graph_e.get_vertex_by_id(s.route[0])
                     next_edge = self._get_edge_between(current_v,new_path[1],s.transport_mode)
                     s.current_edge = next_edge
                     s.remaining_edge_time = next_edge.get_travel_time(s.transport_mode)
-                    continue
+                continue
             #tramo en curso    
             if len(s.route)>2: 
                 #si la ruta del soldado es 2 significa que solo le queda un tramo, por lo tanto que sea mayor a dos indica 
