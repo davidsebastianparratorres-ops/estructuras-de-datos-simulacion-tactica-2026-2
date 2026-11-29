@@ -6,7 +6,8 @@ from src.models.Bridge import Bridge
 from src.models.Soldier import Soldier
 from src.models.VertexE import VertexE
 from src.models.Road import Road
-from typing import List, Tuple, Dict
+from src.models.GroundTrip import GroundTrip
+from typing import List, Tuple, Dict, Optional
 
 
 class GraphEController:
@@ -16,13 +17,14 @@ class GraphEController:
         self,
         graph_e: GraphE,
         graph_m_controller: GraphMController,
-        moving_soldiers: List[Soldier],
+        active_trips: Optional[List[GroundTrip]] = None
     ):
 
         self.graph_e = graph_e
         self.graph_m_controller = graph_m_controller
-        self.moving_soldiers = moving_soldiers if moving_soldiers is not None else []
-        self.next_motorcycle_id = 0
+        self.active_trips: List[GroundTrip] = (
+            active_trips if active_trips is not None else []
+        )        
     
 
 
@@ -195,20 +197,21 @@ class GraphEController:
         first_edge_time = first_edge.get_travel_time(mode)
 
         # Los pasajeros de una misma solicitud comparten motocicleta.
-        motorcycle_id = None
-        if mode == TransportMode.MOTO:
-            motorcycle_id = self.next_motorcycle_id
-            self.next_motorcycle_id += 1
+        
 
         for s in soldiers:
-            s.motorcycle_id = motorcycle_id
             s.in_transit = True
-            s.route = list(path)
-            s.transport_mode = mode
-            s.current_edge = first_edge
-            s.remaining_edge_time = first_edge_time
 
-            self.moving_soldiers.append(s)
+        trip = GroundTrip(
+            soldiers=list(soldiers),
+            route=list(path),
+            transport_mode=mode,
+            current_edge=first_edge,
+            remaining_edge_time=first_edge_time,
+        )
+
+        self.active_trips.append(trip)
+        return trip
 
 
     def dijkstra_path_move(self, origin: str, target: str, mode: TransportMode) -> List:
@@ -355,123 +358,121 @@ class GraphEController:
         """Update ground movements and register bridge wear."""
 
         collapsed_bridges: List[Bridge] = []
-        finished_soldiers = []
-        registered_crossings = set()
+        finished_trips :List[GroundTrip]= []
+        collapsed_ids = set()
 
         # Finish current crossings before starting new ones.
-        for s in list(self.moving_soldiers):
-            if s.current_edge is None:
+        for trip in list(self.active_trips):
+            if trip.current_edge is None:
                 continue
 
-            s.remaining_edge_time -= dt
+            trip.remaining_edge_time -= dt
 
-            if s.remaining_edge_time > 0:
+            if trip.remaining_edge_time > 0:
                 continue
 
-            finished_soldiers.append(s)
-            finished_edge = s.current_edge
+            finished_trips.append(trip)
+            finished_edge = trip.current_edge
 
             if (
                 isinstance(finished_edge, Bridge)
                 and s.transport_mode == TransportMode.MOTO
             ):
-                motorcycle_id = s.motorcycle_id
 
-                if motorcycle_id is None:
-                    motorcycle_id = s.id
-
-                crossing = (motorcycle_id, finished_edge.id)
-
-                if crossing not in registered_crossings:
-                    registered_crossings.add(crossing)
+                if (
+                    self.register_bridge_crossing(finished_edge)
+                    and finished_edge.id not in collapsed_ids
+                ):
+                    collapsed_ids.add(finished_edge.id)
+                    collapsed_bridges.append(finished_edge)
 
                     if self.register_bridge_crossing(finished_edge):
                         collapsed_bridges.append(finished_edge)
 
         # Continue routes using the updated bridge states.
-        for s in finished_soldiers:
+        for trip in finished_trips:
 
             # Avanza al siguiente vertice de su ruta.
-            s.route.pop(0)
-            current_vertex = self.graph_e.get_vertex_by_id(s.route[0])
+            trip.route.pop(0)
+            current_vertex = self.graph_e.get_vertex_by_id(trip.route[0])
 
             # Llego al destino final.
-            if len(s.route) == 1:
+            if len(trip.route) == 1:
                 if isinstance(current_vertex, Tower):
-                    current_vertex.confirm_arrival([s])
+                    current_vertex.confirm_arrival([trip])
                 else:
-                    current_vertex.soldiers.append(s)
+                    current_vertex.soldiers.extend(trip.soldiers)
 
-                s.in_transit = False
-                s.route = []
-                s.transport_mode = None
-                s.motorcycle_id = None
-                s.current_edge = None
-                s.remaining_edge_time = 0.0
-                self.moving_soldiers.remove(s)
+                trip.in_transit = False
+                trip.route = []
+                trip.transport_mode = None
+                trip.motorcycle_id = None
+                trip.current_edge = None
+                trip.remaining_edge_time = 0.0
+                self.active_trips.remove(trip)
                 continue
 
             # Busca el siguiente tramo de la ruta.
-            next_id = s.route[1]
+            next_id = trip.route[1]
 
             try:
                 next_edge = self._get_edge_between(
-                    current_vertex, next_id, s.transport_mode
+                    current_vertex, next_id, trip.transport_mode
                 )
-                s.current_edge = next_edge
-                s.remaining_edge_time = next_edge.get_travel_time(
-                    s.transport_mode
+                trip.current_edge = next_edge
+                trip.remaining_edge_time = next_edge.get_travel_time(
+                    trip.transport_mode
                 )
 
             except ValueError:
                 # Si el puente colapso, intenta buscar otra ruta.
                 new_path = self.dijkstra_path_move(
-                    current_vertex.id, s.route[-1], s.transport_mode
+                    current_vertex.id, trip.route[-1], trip.transport_mode
                 )
 
                 if new_path is not None:
-                    s.route = new_path
+                    trip.route = new_path
                     next_edge = self._get_edge_between(
-                        current_vertex, new_path[1], s.transport_mode
+                        current_vertex, new_path[1], trip.transport_mode
                     )
-                    s.current_edge = next_edge
-                    s.remaining_edge_time = next_edge.get_travel_time(
-                        s.transport_mode
+                    trip.current_edge = next_edge
+                    trip.remaining_edge_time = next_edge.get_travel_time(
+                        trip.transport_mode
                     )
                 else:
                     # Espera hasta que se restablezca la conectividad.
-                    s.current_edge = None
-                    s.remaining_edge_time = 0.0
+                    trip.current_edge = None
+                    trip.remaining_edge_time = 0.0
 
         return collapsed_bridges
 
 
     def on_connectivity_changed(self) -> None:
 
-        for s in self.moving_soldiers:
-            if s.current_edge is None:  # Estaba detenido esperando
+        for trip in self.active_trips:
+            if trip.current_edge is None:  # Estaba detenido esperando
                 new_path = self.dijkstra_path_move(
-                    s.route[0], s.route[-1], s.transport_mode
+                    trip.route[0], trip.route[-1], trip.transport_mode
                 )
                 if new_path is not None:
-                    s.route = new_path
-                    current_v = self.graph_e.get_vertex_by_id(s.route[0])
+                    trip.route = new_path
+                    current_v = self.graph_e.get_vertex_by_id(trip.route[0])
                     next_edge = self._get_edge_between(
-                        current_v, new_path[1], s.transport_mode
+                        current_v, new_path[1], trip.transport_mode
                     )
-                    s.current_edge = next_edge
-                    s.remaining_edge_time = next_edge.get_travel_time(s.transport_mode)
+                    trip.current_edge = next_edge
+                    trip.remaining_edge_time = next_edge.get_travel_time(trip.transport_mode)
                 continue
             # tramo en curso
-            if len(s.route) > 2:
+            if len(trip.route) > 2:
                 # si la ruta del soldado es 2 significa que solo le queda un tramo, por lo tanto que sea mayor a dos indica
                 # que le queda mas de un tramo todavia, el cual puede ser afectado por el cambio de conectividad de un puente
-                next_node_id = s.route[1]
+                next_node_id = trip.route[1]
                 new_path = self.dijkstra_path_move(
-                    next_node_id, s.route[-1], s.transport_mode
+                    next_node_id, trip.route[-1], trip.transport_mode
                 )
                 if new_path is not None:
-                    s.route = [s.route[0]] + new_path
+                    trip.route = [trip.route[0]] + new_path
                 else:
                     # sigue con el tramo en el que estaba y se queda esperando en next_nodo_id porque no tiene conectividad hasta el target
-                    s.route = [s.route[0], next_node_id, s.route[-1]]
+                    trip.route = [trip.route[0], next_node_id, trip.route[-1]]
