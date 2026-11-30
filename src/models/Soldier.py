@@ -22,3 +22,8 @@ class Soldier:
             base_scope=int(specs["base_scope"]),
             frecuency=float(specs["frecuency"]),
         )
+        
+        
+    def damage_time(self) -> float :
+        damage_time = self.damage * self.frecuency
+        return damage_time
