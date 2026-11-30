@@ -8,7 +8,7 @@ from src.models.TypeSoldier import TypeSoldier
 from src.models.VertexE import VertexE
 
 if TYPE_CHECKING:
-    from src.controllers.EconomyManager import EconomyManager
+    from src.controllers.EconomyManagerController import EconomyManager
 
 
 @dataclass

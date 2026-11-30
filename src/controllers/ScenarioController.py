@@ -1,4 +1,4 @@
-from src.controllers.EconomyManager import EconomyManager
+from src.controllers.EconomyManagerController import EconomyManager
 from src.controllers.GraphEController import GraphEController
 from src.controllers.GraphMController import GraphMController
 from src.controllers.ScenarioLoader import ScenarioLoader
