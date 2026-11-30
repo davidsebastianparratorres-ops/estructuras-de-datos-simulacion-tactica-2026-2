@@ -1,5 +1,5 @@
-from dataclasses import dataclass
 
+from dataclasses import dataclass
 
 @dataclass
 class Soldier:
@@ -8,5 +8,5 @@ class Soldier:
     type: str
     damage: float
     frecuency: float
-    
+    in_transit: bool = False
     

@@ -1,8 +1,8 @@
-from enum import enum
+from enum import Enum
 
 
 
-class TypeSoldier(str,enum):
+class TypeSoldier(str,Enum):
     
     INFANTRY = "infantry"
     SNIPER = "sniper"
