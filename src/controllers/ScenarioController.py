@@ -1,3 +1,4 @@
+from src.controllers.EconomyManager import EconomyManager
 from src.controllers.GraphEController import GraphEController
 from src.controllers.GraphMController import GraphMController
 from src.controllers.ScenarioLoader import ScenarioLoader
@@ -14,6 +15,8 @@ from src.models.Base import Base
 from src.models.Heliport import Heliport
 from src.models.TransportMode import TransportMode
 from src.models.Tower import Tower
+from src.models.TypeMachine import TypeMachine
+from src.models.TypeSoldier import TypeSoldier
 from src.models.Event import Event
 from src.models.EventType import EventType
 
@@ -24,6 +27,7 @@ class ScenarioController:
         self.scenario: Scenery | None = None
         self.graph_e_controller: GraphEController | None = None
         self.graph_m_controller: GraphMController | None = None
+        self.economy_manager: EconomyManager | None = None
         self.mst_edges: list[tuple[str, str, float]] = []
         self.clock: Clock = Clock()
         self.event_queue: EventQueue = EventQueue()
@@ -57,6 +61,10 @@ class ScenarioController:
             graph_m_controller=self.graph_m_controller,
             active_trips=[],
         )
+
+        base = self.scenario.graph_e.get_base()
+        self.economy_manager = EconomyManager(scenery=self.scenario, base=base)
+        base.economy_manager = self.economy_manager
 
         # 3. Ejecuta la preparación inicial del mapa
         entry_id = self.scenario.graph_m.get_entry().id
@@ -661,6 +669,40 @@ class ScenarioController:
         # David: reutilizamos el metodo existente sin duplicar
         # la navegacion ni la validacion de rutas.
         self.graph_e_controller.request_ground_move(soldiers, origin, target, mode)
+
+    def buy_soldier(self, soldier_type: TypeSoldier) -> Soldier | None:
+        """Buy a soldier using the shared scenario budget."""
+
+        self._ensure_simulation_active()
+
+        if self.economy_manager is None:
+            raise ValueError("El gestor de economía no está disponible.")
+
+        soldier = self.economy_manager.buy_soldier(soldier_type)
+        if soldier is not None:
+            self.log_event(
+                "soldier_purchased",
+                f"Soldado {soldier.id} ({soldier_type.value}) comprado por {soldier.cost}.",
+            )
+
+        return soldier
+
+    def reward_machine_elimination(self, machine_id: str, machine_type: TypeMachine) -> int:
+        """Credit a machine reward once through the shared economy manager."""
+
+        self._ensure_simulation_active()
+
+        if self.economy_manager is None:
+            raise ValueError("El gestor de economía no está disponible.")
+
+        reward = self.economy_manager.reward(machine_id, machine_type)
+        if reward > 0:
+            self.log_event(
+                "machine_rewarded",
+                f"Recompensa acreditada por máquina {machine_id}: {reward}.",
+            )
+
+        return reward
 
     def log_event(self, event_type: str, message: str) -> None:
         """Register an event with its logical timestamp."""

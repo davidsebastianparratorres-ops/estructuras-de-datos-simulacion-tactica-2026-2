@@ -1,15 +1,20 @@
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from src.models.Soldier import Soldier
 from src.models.TypeSoldier import TypeSoldier
 from src.models.VertexE import VertexE
 
+if TYPE_CHECKING:
+    from src.controllers.EconomyManager import EconomyManager
+
 
 @dataclass
 class Base(VertexE):
     soldiers: list[Soldier] = field(default_factory=list)
-    economy_manager: Optional[object] = None
+    economy_manager: Optional["EconomyManager"] = None
 
     def add_soldier(self, soldier_type: TypeSoldier) -> Soldier | None:
         if self.economy_manager is None:
