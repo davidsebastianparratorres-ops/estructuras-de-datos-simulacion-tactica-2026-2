@@ -2,8 +2,9 @@ venv/
 __pycache__/
 *.pyc
 .opencode/
+.docs/
 .env
 proyecto.txt
-
+.pytest_cache/
 
 
