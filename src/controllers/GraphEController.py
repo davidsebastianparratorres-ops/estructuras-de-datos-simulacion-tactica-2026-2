@@ -376,7 +376,7 @@ class GraphEController:
 
             if (
                 isinstance(finished_edge, Bridge)
-                and s.transport_mode == TransportMode.MOTO
+                and trip.transport_mode == TransportMode.MOTO
             ):
 
                 if (
@@ -386,8 +386,7 @@ class GraphEController:
                     collapsed_ids.add(finished_edge.id)
                     collapsed_bridges.append(finished_edge)
 
-                    if self.register_bridge_crossing(finished_edge):
-                        collapsed_bridges.append(finished_edge)
+                    
 
         # Continue routes using the updated bridge states.
         for trip in finished_trips:

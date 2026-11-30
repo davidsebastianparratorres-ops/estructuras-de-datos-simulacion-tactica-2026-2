@@ -252,7 +252,7 @@ class ScenarioController:
         self.event_queue.schedule(
             arrival_time,
             EventType.HELICOPTER_ARRIVAL,
-            (helicopter, target, list(soldiers), reserved),
+            (helicopter, origin, target, self.clock.current_time, list(soldiers), reserved),
         )
         self.log_event(
             "helicopter_departure",
@@ -263,7 +263,9 @@ class ScenarioController:
     def _complete_helicopter_arrival(
         self,
         helicopter: Helicopter,
+        origin:VertexE,
         target: VertexE,
+        departure_time:float,
         soldiers: list[Soldier],
         reserved: list[Soldier],
     ) -> None:
@@ -292,7 +294,7 @@ class ScenarioController:
             soldier.in_transit = False
         self.log_event(
             "helicopter_arrival",
-            f"El helicóptero {helicopter.id} llegó a {target.id}. "
+            f"El helicóptero {helicopter.id} llegó a {target.id} desde {origin.id}. "
             f"Desembarcaron {len(arrived)} pasajeros.",
         )
 
@@ -480,20 +482,25 @@ class ScenarioController:
 
         towers: list[dict[str, object]] = []
         bridges: dict[str, dict[str, object]] = {}
+        roads_e: dict[str, dict[str, object]] = {}
         vertices: list[dict[str, object]] = []
+        vertices_m: list[dict[str, object]] = []
+        edges_m: dict[str, dict[str, object]] = {}
         helicopters: list[dict[str, object]] = []
         moving_soldiers: list[dict[str, object]] = []
         flights: list[dict[str, object]] = []
 
+        # 1. Vértices y aristas de G_E
         for vertex in self.scenario.graph_e.vertex:
-
             vertices.append(
                 {
                     "id": vertex.id,
                     "x": vertex.x_coord,
                     "y": vertex.y_coord,
                     "type": type(vertex).__name__,
-                    "soldiers": [s.id for s in vertex.soldiers],
+                    "soldiers": [
+                        {"id": s.id, "type": s.type} for s in vertex.soldiers
+                    ],
                 }
             )
 
@@ -502,6 +509,8 @@ class ScenarioController:
                     {
                         "id": vertex.id,
                         "is_built": vertex.is_built,
+                        "surveillance_radius": vertex.surveillance_radius,
+                        "height": vertex.height,
                         "occupied": len(vertex.soldiers),
                         "reserved": len(vertex.reserved_soldiers),
                         "capacity": 3,
@@ -509,20 +518,56 @@ class ScenarioController:
                 )
 
             for edge in vertex.edges:
-                if isinstance(edge, Bridge) and edge.id not in bridges:
-                    bridges[edge.id] = {
+                if isinstance(edge, Bridge):
+                    if edge.id not in bridges:
+                        bridges[edge.id] = {
+                            "id": edge.id,
+                            "origin": edge.origin,
+                            "target": edge.destiny,
+                            "walk_time": edge.walk_time,
+                            "moto_time": edge.moto_time,
+                            "resistance": edge.currenly_resistence,
+                            "max_resistance": edge.max_resistence,
+                            "available": edge.aviable,
+                        }
+                elif edge.id not in roads_e:
+                    roads_e[edge.id] = {
                         "id": edge.id,
                         "origin": edge.origin,
                         "target": edge.destiny,
-                        "resistance": edge.currenly_resistence,
-                        "max_resistance": edge.max_resistence,
-                        "available": edge.aviable,
+                        "walk_time": edge.walk_time,
+                        "moto_time": edge.moto_time,
                     }
 
+        # 2. Vértices y corredores de G_M
+        for v_m in self.scenario.graph_m.vertex:
+            vertices_m.append(
+                {
+                    "id": v_m.id,
+                    "x": v_m.x_coord,
+                    "y": v_m.y_coord,
+                    "is_entry": v_m.is_entry,
+                    "is_exit": v_m.is_exit,
+                }
+            )
+            for edge_m in v_m.edges:
+                if edge_m.id not in edges_m:
+                    edges_m[edge_m.id] = {
+                        "id": edge_m.id,
+                        "origin": edge_m.origin,
+                        "target": edge_m.destiny,
+                        "length": edge_m.long,
+                        "speed": edge_m.speed,
+                        "travel_time": edge_m.long / edge_m.speed,
+                    }
+
+        # 3. Helicópteros y vuelos activos
         for helicopter in self.scenario.helicopters:
             helicopters.append(
                 {
                     "id": helicopter.id,
+                    "capacity": helicopter.capacity,
+                    "speed": helicopter.speed,
                     "available": helicopter.availability,
                     "uses_consumed": helicopter.uses_consumed,
                     "max_uses": helicopter.max_uses,
@@ -530,41 +575,61 @@ class ScenarioController:
                 }
             )
 
-        for trip in self.graph_e_controller.active_trips:
-            for soldier in trip.soldiers:
-                moving_soldiers.append(
-                    {
-                        "id": soldier.id,
-                        "route": list(trip.route),
-                        "remaining_time": trip.remaining_edge_time,
-                        "waiting": trip.current_edge is None,
-                    }
-                )
-
         for event in self.event_queue.events:
             if event.event_type == EventType.HELICOPTER_ARRIVAL:
-                helicopter, target, passengers, reserved = event.data
-
+                helicopter, origin, target, departure_time, passengers, reserved = event.data
                 flights.append(
                     {
                         "helicopter_id": helicopter.id,
+                        "origin": origin.id,
                         "target": target.id,
+                        "departure_time": departure_time,
                         "arrival_time": event.event_time,
                         "passengers": [s.id for s in passengers],
                     }
                 )
 
-        # Integrante 2: conectar el estado de las maquinas,
-        # sus posiciones, resistencia y movimientos del convoy.
-        convoy = None
+        # 4. Soldados en tránsito terrestre
+        for trip in self.graph_e_controller.active_trips:
+            total_time = (
+                trip.current_edge.get_travel_time(trip.transport_mode)
+                if trip.current_edge is not None
+                else 0.0
+            )
+            for soldier in trip.soldiers:
+                moving_soldiers.append(
+                    {
+                        "id": soldier.id,
+                        "type": soldier.type,
+                        "mode": trip.transport_mode.value if trip.transport_mode else None,
+                        "route": list(trip.route),
+                        "remaining_time": trip.remaining_edge_time,
+                        "total_edge_time": total_time,
+                        "waiting": trip.current_edge is None,
+                    }
+                )
+
+        params = self.scenario.parameters
+        convoy = None  # Pendiente: conectar estructura del Integrante 2
 
         return {
             "current_time": self.clock.current_time,
             "available_budget": self.scenario.available_budget,
             "result": self.simulation_result,
+            "parameters": {
+                "max_towers_k": params.max_towers_k,
+                "d0_time_reference": params.d0_time_reference,
+                "beta_height": params.beta_height,
+                "alpha_danger": params.alpha_danger,
+                "bridge_rebuild_time": params.bridge_rebuild_time,
+            },
+            "mst_edges": list(self.mst_edges),
             "vertices": vertices,
-            "towers": towers,
+            "roads": list(roads_e.values()),
             "bridges": list(bridges.values()),
+            "towers": towers,
+            "vertices_m": vertices_m,
+            "edges_m": list(edges_m.values()),
             "helicopters": helicopters,
             "moving_soldiers": moving_soldiers,
             "flights": flights,
