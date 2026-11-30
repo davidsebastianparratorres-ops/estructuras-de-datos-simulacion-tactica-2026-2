@@ -1,11 +1,11 @@
 from enum import Enum
 
+
 class TypeSoldier(str, Enum):
-    
+
     INFANTRY = "infantry"
     SNIPER = "sniper"
     ARTILLERY = "artillery"
-
 
 SOLDIER_CATALOG: dict[TypeSoldier, dict[str,int | float]] = {
     TypeSoldier.INFANTRY: {"cost": 100, "damage": 10, "base_scope" : 5, "frecuency": 1},

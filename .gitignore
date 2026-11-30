@@ -5,6 +5,6 @@ __pycache__/
 .docs/
 .env
 proyecto.txt
-
+.pytest_cache/
 
 
