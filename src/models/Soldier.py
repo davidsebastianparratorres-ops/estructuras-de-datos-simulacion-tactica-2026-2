@@ -7,10 +7,10 @@ from src.models.TypeSoldier import SOLDIER_CATALOG, TypeSoldier
 class Soldier:
     id: str
     cost: int
-    soldier_type: TypeSoldier
+    type: TypeSoldier
     damage: int
-    base_scope: int
-    frecuency: float
+    range_base: int
+    frequency: float
     in_transit: bool = False
 
     @classmethod
@@ -20,8 +20,8 @@ class Soldier:
         return cls(
             id=soldier_id,
             cost=int(specs["cost"]),
-            soldier_type=soldier_type,
+            type=soldier_type,
             damage=int(specs["damage"]),
-            base_scope=int(specs["base_scope"]),
-            frecuency=float(specs["frecuency"]),
+            range_base=int(specs["range_base"]),
+            frequency=float(specs["frequency"]),
         )

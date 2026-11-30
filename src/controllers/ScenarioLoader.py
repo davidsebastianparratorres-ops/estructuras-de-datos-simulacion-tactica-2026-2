@@ -270,29 +270,15 @@ class ScenarioLoader:
     @staticmethod
     def _parse_convoy(raw: Dict[str, int]) -> list[Machine]:
 
-        machine_specs = {
-            TypeMachine.TANK: (200, 150),
-            TypeMachine.TRUCK: (100, 100),
-            TypeMachine.ROBOT_SOLDIER: (50, 50),
-        }
-
         machines: List[Machine] = []
         counter = 1
 
         for raw_type, count in raw.items():
 
             m_type = TypeMachine(raw_type)
-            hp, reward = machine_specs[m_type]
 
-            for i in range(int(count)):
-                machines.append(
-                    Machine(
-                        id=f"M_UNIT_{counter:03d}",
-                        type=m_type,
-                        resistence=hp,
-                        reward=reward,
-                    )
-                )
+            for _ in range(int(count)):
+                machines.append(Machine.from_catalog(f"M_UNIT_{counter:03d}", m_type))
                 counter += 1
 
         if not machines:
