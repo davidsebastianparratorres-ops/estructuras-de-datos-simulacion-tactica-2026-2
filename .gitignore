@@ -6,3 +6,4 @@ docs/
 .env
 proyecto.txt
 .pytest_cache/
+tests/test-integrante2
