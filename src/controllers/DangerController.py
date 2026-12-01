@@ -22,6 +22,26 @@ class DangerController:
     - w(e) = t(e) + alpha * P(e)
     """
 
+    def __init__(self, graph_e: GraphE, graph_m: GraphM, params: Parameters):
+        self.graph_e = graph_e
+        self.graph_m = graph_m
+        self.params = params
+
+    def calculate_edge_danger(self, edge_m: EdgeM) -> float:
+        """P(e) for the injected dynamic context."""
+        return self.edge_danger_P_e(edge_m, self.graph_e, self.graph_m, self.params)
+
+    def calculate_edge_weight_w_e(self, edge_m: EdgeM) -> float:
+        """w(e) for the injected dynamic context."""
+        return self.edge_weight_w_e(edge_m, self.graph_e, self.graph_m, self.params)
+
+    @staticmethod
+    def calculate_edge_danger_with_context(
+        edge_m: EdgeM, graph_e: GraphE, graph_m: GraphM, params: Parameters
+    ) -> float:
+        """Explicit-context compatibility alias for P(e)."""
+        return DangerController.edge_danger_P_e(edge_m, graph_e, graph_m, params)
+
     @staticmethod
     def travel_time_t_e(edge_m: EdgeM) -> float:
         """Calculate t(e): corridor travel time."""
@@ -30,13 +50,18 @@ class DangerController:
         return edge_m.long / edge_m.speed
 
     @staticmethod
-    def edge_points_q(edge_m: EdgeM, graph_m: GraphM) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
+    def edge_points_q(
+        edge_m: EdgeM, graph_m: GraphM
+    ) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
         """Return q_start, q_mid, q_end coordinates for an EdgeM."""
         origin = graph_m.get_vertex_by_id(edge_m.origin)
         destiny = graph_m.get_vertex_by_id(edge_m.destiny)
         q_start = (origin.x_coord, origin.y_coord)
         q_end = (destiny.x_coord, destiny.y_coord)
-        q_mid = ((origin.x_coord + destiny.x_coord) / 2.0, (origin.y_coord + destiny.y_coord) / 2.0)
+        q_mid = (
+            (origin.x_coord + destiny.x_coord) / 2.0,
+            (origin.y_coord + destiny.y_coord) / 2.0,
+        )
         return q_start, q_mid, q_end
 
     @staticmethod
@@ -85,11 +110,8 @@ class DangerController:
     @staticmethod
     def edge_weight_w_e(edge_m: EdgeM, graph_e: GraphE, graph_m: GraphM, params: Parameters) -> float:
         """Calculate w(e): travel time plus danger penalty."""
+        if params.alpha_danger < 0:
+            raise ValueError("alpha_danger must be non-negative.")
         t_e = DangerController.travel_time_t_e(edge_m)
         p_e = DangerController.edge_danger_P_e(edge_m, graph_e, graph_m, params)
         return t_e + params.alpha_danger * p_e
-
-    @staticmethod
-    def calculate_edge_danger(edge_m: EdgeM, graph_e: GraphE, graph_m: GraphM, params: Parameters) -> float:
-        """Compatibility alias for P(e)."""
-        return DangerController.edge_danger_P_e(edge_m, graph_e, graph_m, params)
