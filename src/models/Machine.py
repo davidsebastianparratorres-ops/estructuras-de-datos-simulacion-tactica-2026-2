@@ -19,6 +19,16 @@ class Machine:
     def is_alive(self) -> bool:
         return self.current_resistance > 0
 
+    def receive_damage(self, amount: int | float) -> bool:
+        """Apply damage and return True when the machine dies in this hit."""
+        if amount < 0:
+            raise ValueError("Damage amount must be non-negative.")
+        if not self.is_alive:
+            return False
+
+        self.current_resistance = max(0, int(self.current_resistance - amount))
+        return self.current_resistance == 0
+
     @classmethod
     def from_catalog(cls, machine_id: str, machine_type: TypeMachine) -> "Machine":
         specs = MACHINE_CATALOG[machine_type]

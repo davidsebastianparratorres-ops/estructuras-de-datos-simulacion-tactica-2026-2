@@ -1,3 +1,4 @@
+from src.controllers.CombatController import CombatController
 from src.controllers.EconomyManagerController import EconomyManager
 from src.controllers.GraphEController import GraphEController
 from src.controllers.GraphMController import GraphMController
@@ -34,6 +35,7 @@ class ScenarioController:
         self.available_repair_workers: int = 0
         self.waiting_bridges: list[Bridge] = []
         self.simulation_result: str | None = None
+        self.combat_controller: CombatController | None = None
         self._update_convoy_handler: Callable[[int], None] | None = None
         self._combat_handler: Callable[[int], None] | None = None
         self._convoy_status_handler: Callable[[], tuple[int, bool]] | None = None
@@ -48,6 +50,7 @@ class ScenarioController:
         self.event_queue = EventQueue()
         self.available_repair_workers = self.scenario.parameters.repair_workers_total
         self.waiting_bridges.clear()
+        self.combat_controller = None
         self._update_convoy_handler = None
         self._combat_handler = None
         self._convoy_status_handler = None
@@ -441,6 +444,11 @@ class ScenarioController:
         self._update_convoy_handler = update_convoy
         self._combat_handler = resolve_combat_tick
         self._convoy_status_handler = get_convoy_status
+
+    def connect_combat_controller(self, combat_controller: CombatController) -> None:
+        """Connect a combat controller using the shared reward callback contract."""
+        self.combat_controller = combat_controller
+        self._combat_handler = combat_controller.resolve_combat_tick
 
     def step_second(self) -> str | None:
         """Advance the simulation and evaluate its result."""
