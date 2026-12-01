@@ -1,7 +1,14 @@
 import math
+from typing import List, Tuple
+
+from src.controllers.DangerController import DangerController
+from src.models.EdgeM import EdgeM
+from src.models.GraphE import GraphE
 from src.models.GraphM import GraphM
+from src.models.Parameters import Parameters
 from src.models.Tower import Tower
-from typing import List,Tuple
+
+
 class GraphMController:
     
     def __init__(self, graph_m=GraphM):
@@ -47,5 +54,17 @@ class GraphMController:
                     c_p+=edge.long
                     new_covered_ids.append(edge.id)                       
         return c_p,new_covered_ids
+
+    def calculate_edge_danger_p_e(
+        self, edge_m: EdgeM, graph_e: GraphE, params: Parameters
+    ) -> float:
+        """P(e): dynamic danger potential for an EdgeM."""
+        return DangerController.edge_danger_P_e(edge_m, graph_e, self.graph_m, params)
+
+    def calculate_edge_weight_w_e(
+        self, edge_m: EdgeM, graph_e: GraphE, params: Parameters
+    ) -> float:
+        """w(e): t(e) + alpha * P(e), ready for reactive convoy navigation."""
+        return DangerController.edge_weight_w_e(edge_m, graph_e, self.graph_m, params)
     
     

@@ -1,27 +1,95 @@
-class DangerCalculate:
-    def __init__(self, long: float, speed: float, alpha_danger: float = 1.0):
-        self.long = long
-        self.speed = speed
-        self.alpha_danger = alpha_danger
+from __future__ import annotations
 
-    def time(self) -> float | None:
-        if self.speed <= 0:
-            print("No es válido dividir por menos o igual a 0")
-            return None
-        return self.long / self.speed
+import math
+from typing import Iterable
 
-    def avg_rate(self, r_start: float, r_mid: float, r_end: float) -> float:
-        return (r_start + r_mid + r_end) / 3
+from src.models.EdgeM import EdgeM
+from src.models.GraphE import GraphE
+from src.models.GraphM import GraphM
+from src.models.Parameters import Parameters
+from src.models.Soldier import Soldier
+from src.models.Tower import Tower
 
-    def potencial(self, r_start: float, r_mid: float, r_end: float) -> float | None:
-        t = self.time()
-        if t is None:
-            return None
-        promedio_tasas = self.avg_rate(r_start, r_mid, r_end)
-        return promedio_tasas * t
 
-    def danger(self, r_start: float, r_mid: float, r_end: float) -> float | None:
-        pot = self.potencial(r_start, r_mid, r_end)
-        if pot is None:
-            return None
-        return pot * self.alpha_danger
+class DangerController:
+    """Dynamic danger calculation for G_M edges.
+
+    PDF notation:
+    - t(e) = l(e) / v(e)
+    - Ref = Rbase * (1 + beta * z)
+    - D(q) = sum(ds * fs) for eligible soldiers reaching q
+    - P(e) = avg(D(q_start), D(q_mid), D(q_end)) * t(e)
+    - w(e) = t(e) + alpha * P(e)
+    """
+
+    @staticmethod
+    def travel_time_t_e(edge_m: EdgeM) -> float:
+        """Calculate t(e): corridor travel time."""
+        if edge_m.long <= 0 or edge_m.speed <= 0:
+            raise ValueError("EdgeM length and speed must be positive.")
+        return edge_m.long / edge_m.speed
+
+    @staticmethod
+    def edge_points_q(edge_m: EdgeM, graph_m: GraphM) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
+        """Return q_start, q_mid, q_end coordinates for an EdgeM."""
+        origin = graph_m.get_vertex_by_id(edge_m.origin)
+        destiny = graph_m.get_vertex_by_id(edge_m.destiny)
+        q_start = (origin.x_coord, origin.y_coord)
+        q_end = (destiny.x_coord, destiny.y_coord)
+        q_mid = ((origin.x_coord + destiny.x_coord) / 2.0, (origin.y_coord + destiny.y_coord) / 2.0)
+        return q_start, q_mid, q_end
+
+    @staticmethod
+    def effective_range_Ref(soldier: Soldier, tower: Tower, beta_height: float) -> float:
+        """Calculate Ref: soldier effective range from tower height."""
+        if beta_height < 0:
+            raise ValueError("beta_height must be non-negative.")
+        return soldier.range_base * (1 + beta_height * tower.height)
+
+    @staticmethod
+    def _eligible_towers(graph_e: GraphE) -> Iterable[Tower]:
+        for vertex in graph_e.vertex:
+            if isinstance(vertex, Tower) and vertex.is_built:
+                yield vertex
+
+    @staticmethod
+    def _eligible_soldiers(tower: Tower) -> Iterable[Soldier]:
+        for soldier in tower.soldiers:
+            if not soldier.in_transit:
+                yield soldier
+
+    @staticmethod
+    def damage_at_point_D_q(q: tuple[float, float], graph_e: GraphE, beta_height: float) -> float:
+        """Calculate D(q): estimated damage rate at point q."""
+        q_x, q_y = q
+        damage_q = 0.0
+        for tower in DangerController._eligible_towers(graph_e):
+            for soldier in DangerController._eligible_soldiers(tower):
+                ref = DangerController.effective_range_Ref(soldier, tower, beta_height)
+                distance = math.hypot(tower.x_coord - q_x, tower.y_coord - q_y)
+                if distance <= ref:
+                    # Each eligible soldier contributes once in estimation; artillery is not multiplied by machines.
+                    damage_q += soldier.damage_time()
+        return damage_q
+
+    @staticmethod
+    def edge_danger_P_e(edge_m: EdgeM, graph_e: GraphE, graph_m: GraphM, params: Parameters) -> float:
+        """Calculate P(e): average D(q) over start/mid/end multiplied by t(e)."""
+        t_e = DangerController.travel_time_t_e(edge_m)
+        q_start, q_mid, q_end = DangerController.edge_points_q(edge_m, graph_m)
+        d_start = DangerController.damage_at_point_D_q(q_start, graph_e, params.beta_height)
+        d_mid = DangerController.damage_at_point_D_q(q_mid, graph_e, params.beta_height)
+        d_end = DangerController.damage_at_point_D_q(q_end, graph_e, params.beta_height)
+        return ((d_start + d_mid + d_end) / 3.0) * t_e
+
+    @staticmethod
+    def edge_weight_w_e(edge_m: EdgeM, graph_e: GraphE, graph_m: GraphM, params: Parameters) -> float:
+        """Calculate w(e): travel time plus danger penalty."""
+        t_e = DangerController.travel_time_t_e(edge_m)
+        p_e = DangerController.edge_danger_P_e(edge_m, graph_e, graph_m, params)
+        return t_e + params.alpha_danger * p_e
+
+    @staticmethod
+    def calculate_edge_danger(edge_m: EdgeM, graph_e: GraphE, graph_m: GraphM, params: Parameters) -> float:
+        """Compatibility alias for P(e)."""
+        return DangerController.edge_danger_P_e(edge_m, graph_e, graph_m, params)
