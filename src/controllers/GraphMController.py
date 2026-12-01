@@ -66,5 +66,11 @@ class GraphMController:
     ) -> float:
         """w(e): t(e) + alpha * P(e), ready for reactive convoy navigation."""
         return DangerController.edge_weight_w_e(edge_m, graph_e, self.graph_m, params)
+
+    def calculate_edge_danger(
+        self, edge_m: EdgeM, graph_e: GraphE, params: Parameters
+    ) -> float:
+        """Simple reparto contract wrapper using controller context."""
+        return DangerController(graph_e, self.graph_m, params).calculate_edge_danger(edge_m)
     
     
