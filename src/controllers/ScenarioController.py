@@ -460,19 +460,37 @@ class ScenarioController:
         self.combat_controller = combat_controller
         self._combat_handler = combat_controller.resolve_combat_tick
 
+    def build_default_combat_controller(self) -> CombatController:
+        """Build an I2 combat controller wired to the convoy's shared position."""
+        self._ensure_simulation_active()
+        if self.convoy is None or self.scenario is None:
+            raise ValueError("No hay convoy o escenario inicializado para combate.")
+        combat_controller = CombatController(
+            graph_e=self.scenario.graph_e,
+            params=self.scenario.parameters,
+            reward_callback=self.reward_machine_elimination,
+        )
+        self.attach_convoy_targeting(combat_controller)
+        return combat_controller
+
+    def attach_convoy_targeting(self, combat_controller: CombatController) -> None:
+        """Opt-in convoy targeting: shared formation position, living machines only."""
+        combat_controller.targets_provider = (
+            lambda: self.convoy.living_machines() if self.convoy else []
+        )
+        combat_controller.target_position_provider = (
+            lambda _machine: self._get_convoy_position()
+        )
+
     def connect_default_convoy_handlers(self) -> None:
         """Connect default I2 convoy handlers while preserving I3 hook signatures."""
         self._ensure_simulation_active()
         if self.convoy is None or self.scenario is None or self.graph_m_controller is None:
             raise ValueError("No hay convoy inicializado para conectar handlers por defecto.")
         if self.combat_controller is None:
-            self.combat_controller = CombatController(
-                graph_e=self.scenario.graph_e,
-                params=self.scenario.parameters,
-                reward_callback=self.reward_machine_elimination,
-                targets_provider=lambda: self.convoy.living_machines() if self.convoy else [],
-                target_position_provider=lambda _m: self._get_convoy_position(),
-            )
+            self.combat_controller = self.build_default_combat_controller()
+        else:
+            self.attach_convoy_targeting(self.combat_controller)
 
         self.connect_simulation_handlers(
             update_convoy=self.update_convoy,
