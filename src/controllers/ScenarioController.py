@@ -1,4 +1,5 @@
 from src.controllers.CombatController import CombatController
+from src.controllers.ConvoyNavigationController import ConvoyNavigationController
 from src.controllers.EconomyManagerController import EconomyManager
 from src.controllers.GraphEController import GraphEController
 from src.controllers.GraphMController import GraphMController
@@ -6,6 +7,7 @@ from src.controllers.ScenarioLoader import ScenarioLoader
 from math import hypot, isfinite
 from typing import Callable  # Nos permite indicar que un atributo almacena una función.
 from src.models.Clock import Clock
+from src.models.Convoy import Convoy
 from src.models.EventQueue import EventQueue
 from src.models.Bridge import Bridge
 from src.models.Scenery import Scenery
@@ -36,6 +38,7 @@ class ScenarioController:
         self.waiting_bridges: list[Bridge] = []
         self.simulation_result: str | None = None
         self.combat_controller: CombatController | None = None
+        self.convoy: Convoy | None = None
         self._update_convoy_handler: Callable[[int], None] | None = None
         self._combat_handler: Callable[[int], None] | None = None
         self._convoy_status_handler: Callable[[], tuple[int, bool]] | None = None
@@ -51,6 +54,7 @@ class ScenarioController:
         self.available_repair_workers = self.scenario.parameters.repair_workers_total
         self.waiting_bridges.clear()
         self.combat_controller = None
+        self.convoy = None
         self._update_convoy_handler = None
         self._combat_handler = None
         self._convoy_status_handler = None
@@ -85,6 +89,12 @@ class ScenarioController:
         )
 
         self.graph_e_controller.build_towers(towers_selected)
+
+        entry_vertex = self.scenario.graph_m.get_entry()
+        self.convoy = Convoy(
+            machines=list(entry_vertex.machines),
+            current_vertex_id=entry_vertex.id,
+        )
         self.log_event("scenario_initialized", "Escenario inicializado correctamente.")
 
     def _start_pending_repairs(self) -> None:
@@ -450,6 +460,129 @@ class ScenarioController:
         self.combat_controller = combat_controller
         self._combat_handler = combat_controller.resolve_combat_tick
 
+    def connect_default_convoy_handlers(self) -> None:
+        """Connect default I2 convoy handlers while preserving I3 hook signatures."""
+        self._ensure_simulation_active()
+        if self.convoy is None or self.scenario is None or self.graph_m_controller is None:
+            raise ValueError("No hay convoy inicializado para conectar handlers por defecto.")
+        if self.combat_controller is None:
+            self.combat_controller = CombatController(
+                graph_e=self.scenario.graph_e,
+                params=self.scenario.parameters,
+                reward_callback=self.reward_machine_elimination,
+                targets_provider=lambda: self.convoy.living_machines() if self.convoy else [],
+                target_position_provider=lambda _m: self._get_convoy_position(),
+            )
+
+        self.connect_simulation_handlers(
+            update_convoy=self.update_convoy,
+            resolve_combat_tick=self.combat_controller.resolve_combat_tick,
+            get_convoy_status=self.get_convoy_status,
+        )
+
+    def update_convoy(self, current_time: int) -> None:
+        """Advance convoy one logical tick using reactive G_M navigation."""
+        del current_time
+        if self.simulation_result is not None or self.convoy is None or self.scenario is None:
+            return
+
+        convoy = self.convoy
+        if convoy.reached_exit or convoy.is_eliminated() or convoy.blocked:
+            return
+
+        graph_m = self.scenario.graph_m
+        exit_id = graph_m.get_exit().id
+        if convoy.current_vertex_id == exit_id:
+            convoy.reached_exit = True
+            self.log_event("convoy_reached_exit", "El convoy llegó a la salida.")
+            return
+
+        if convoy.current_edge_id is None:
+            edge = ConvoyNavigationController.choose_next_edge(
+                convoy, graph_m, self.scenario.graph_e, self.scenario.parameters
+            )
+            if edge is None:
+                convoy.blocked = True
+                self.log_event("convoy_blocked", f"Convoy bloqueado en {convoy.current_vertex_id}; sin ruta disponible.")
+                return
+            convoy.current_edge_id = edge.id
+            convoy.edge_progress = 0.0
+            self.log_event(
+                "convoy_edge_selected",
+                f"Convoy tomó corredor {edge.id} hacia {edge.destiny}.",
+            )
+
+        edge = self._get_convoy_current_edge()
+        if edge is None:
+            convoy.current_edge_id = None
+            convoy.edge_progress = 0.0
+            convoy.blocked = True
+            self.log_event("convoy_blocked", "Convoy bloqueado: arista actual inválida.")
+            return
+
+        convoy.edge_progress += 1.0
+        travel_time = edge.long / edge.speed
+        if convoy.edge_progress + 1e-9 < travel_time:
+            return
+
+        convoy.previous_vertex_id = convoy.current_vertex_id
+        convoy.current_vertex_id = edge.destiny
+        convoy.current_edge_id = None
+        convoy.edge_progress = 0.0
+        if convoy.current_vertex_id == exit_id:
+            convoy.reached_exit = True
+            self.log_event("convoy_reached_exit", "El convoy llegó a la salida.")
+
+    def get_convoy_status(self) -> tuple[int, bool]:
+        if self.convoy is None:
+            return 0, False
+        return self.convoy.living_count(), self.convoy.reached_exit
+
+    def _get_convoy_current_edge(self):
+        if self.convoy is None or self.scenario is None or self.convoy.current_edge_id is None:
+            return None
+        vertex = self.scenario.graph_m.get_vertex_by_id(self.convoy.current_vertex_id)
+        for edge in vertex.edges:
+            if edge.id == self.convoy.current_edge_id:
+                return edge
+        return None
+
+    def _get_convoy_position(self) -> tuple[float, float] | None:
+        if self.convoy is None or self.scenario is None:
+            return None
+        graph_m = self.scenario.graph_m
+        current = graph_m.get_vertex_by_id(self.convoy.current_vertex_id)
+        edge = self._get_convoy_current_edge()
+        if edge is None:
+            return current.x_coord, current.y_coord
+
+        destiny = graph_m.get_vertex_by_id(edge.destiny)
+        travel_time = edge.long / edge.speed
+        progress = 0.0 if travel_time <= 0 else min(max(self.convoy.edge_progress / travel_time, 0.0), 1.0)
+        x = current.x_coord + (destiny.x_coord - current.x_coord) * progress
+        y = current.y_coord + (destiny.y_coord - current.y_coord) * progress
+        return x, y
+
+    def get_convoy_snapshot(self) -> dict[str, object] | None:
+        if self.convoy is None:
+            return None
+        pos = self._get_convoy_position()
+        edge = self._get_convoy_current_edge()
+        travel_time = (edge.long / edge.speed) if edge is not None else 0.0
+        ratio = 0.0 if travel_time <= 0 else min(max(self.convoy.edge_progress / travel_time, 0.0), 1.0)
+        return {
+            "current_vertex_id": self.convoy.current_vertex_id,
+            "previous_vertex_id": self.convoy.previous_vertex_id,
+            "current_edge_id": self.convoy.current_edge_id,
+            "edge_progress": self.convoy.edge_progress,
+            "edge_progress_ratio": ratio,
+            "reached_exit": self.convoy.reached_exit,
+            "blocked": self.convoy.blocked,
+            "living_machines": self.convoy.living_count(),
+            "total_machines": len(self.convoy.machines),
+            "position": {"x": pos[0], "y": pos[1]} if pos is not None else None,
+        }
+
     def step_second(self) -> str | None:
         """Advance the simulation and evaluate its result."""
 
@@ -626,7 +759,7 @@ class ScenarioController:
                 )
 
         params = self.scenario.parameters
-        convoy = None  # Pendiente: conectar estructura del Integrante 2
+        convoy = self.get_convoy_snapshot()
 
         return {
             "current_time": self.clock.current_time,

@@ -77,6 +77,15 @@ class ConvoyNavigationController:
         return candidate < current
 
     @staticmethod
+    def choose_next_convoy_edge(current_vertex_id: str, graph_m: GraphM, graph_e: GraphE, params: Parameters, convoy: Convoy | None = None) -> EdgeM | None:
+        """Reparto contract wrapper. Uses Convoy state when available."""
+        if convoy is None:
+            convoy = Convoy(current_vertex_id=current_vertex_id)
+        else:
+            convoy.current_vertex_id = current_vertex_id
+        return ConvoyNavigationController.choose_next_edge(convoy, graph_m, graph_e, params)
+
+    @staticmethod
     def choose_next_edge(
         convoy: Convoy,
         graph_m: GraphM,
