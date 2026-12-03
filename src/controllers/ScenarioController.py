@@ -95,6 +95,7 @@ class ScenarioController:
             machines=list(entry_vertex.machines),
             current_vertex_id=entry_vertex.id,
         )
+        self.connect_default_convoy_handlers()
         self.log_event("scenario_initialized", "Escenario inicializado correctamente.")
 
     def _start_pending_repairs(self) -> None:
