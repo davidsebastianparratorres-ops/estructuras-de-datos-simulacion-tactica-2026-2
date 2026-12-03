@@ -13,20 +13,16 @@ if TYPE_CHECKING:
 
 @dataclass
 class Base(VertexE):
-    soldiers: list[Soldier] = field(default_factory=list)
     economy_manager: Optional["EconomyManager"] = None
 
     def add_soldier(self, soldier_type: TypeSoldier) -> Soldier | None:
         if self.economy_manager is None:
             raise ValueError("La base no tiene un gestor de economía asignado.")
 
-        # EconomyManager owns budget validation, spending and soldier creation.
-        soldier_add = self.economy_manager.buy_soldier(soldier_type)
-        if soldier_add is None:
+        soldier = self.economy_manager.buy_soldier(soldier_type)
+        if soldier is None:
             return None
 
-        if soldier_add not in self.soldiers:
-            self.soldiers.append(soldier_add)
-
-        return soldier_add
+        self.soldiers.append(soldier)
+        return soldier
     

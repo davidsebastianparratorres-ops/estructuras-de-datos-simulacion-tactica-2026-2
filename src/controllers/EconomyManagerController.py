@@ -2,21 +2,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.models.Machine import Machine
 from src.models.Soldier import Soldier
-from src.models.TypeMachine import MACHINE_CATALOG, TypeMachine
 from src.models.TypeSoldier import SOLDIER_CATALOG, TypeSoldier
 
 if TYPE_CHECKING:
-    from src.models.Base import Base
     from src.models.Scenery import Scenery
 
 
 class EconomyManager:
-    def __init__(self, scenery: "Scenery", base: "Base | None" = None):
+    def __init__(self, scenery: "Scenery"):
         self.scenery = scenery
-        self.base = base
-        self.soldiers: list[Soldier] = []
-        self._rewarded_machine_ids: set[str] = set()
         self._soldier_counter = 0
 
     @property
@@ -34,22 +30,15 @@ class EconomyManager:
 
         self.scenery.spend_budget(cost_soldier)
 
-        soldier = Soldier.from_catalog(self._next_soldier_id(), soldier_type)
-        self.soldiers.append(soldier)
+        return Soldier.from_catalog(self._next_soldier_id(), soldier_type)
 
-        if self.base is not None and soldier not in self.base.soldiers:
-            self.base.soldiers.append(soldier)
-
-        return soldier
-
-    def reward(self, machine_id: str, machine_type: TypeMachine) -> int:
-        if machine_id in self._rewarded_machine_ids:
+    def reward(self, machine: Machine) -> int:
+        if machine.reward_claimed:
             return 0
 
-        cost_reward = int(MACHINE_CATALOG[machine_type]["reward"])
-        self._rewarded_machine_ids.add(machine_id)
-        self.scenery.credit_budget(cost_reward)
+        machine.reward_claimed = True
+        self.scenery.credit_budget(machine.reward)
 
-        return cost_reward 
+        return machine.reward 
         
         

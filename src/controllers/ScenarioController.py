@@ -18,7 +18,7 @@ from src.models.Base import Base
 from src.models.Heliport import Heliport
 from src.models.TransportMode import TransportMode
 from src.models.Tower import Tower
-from src.models.TypeMachine import TypeMachine
+from src.models.Machine import Machine
 from src.models.TypeSoldier import TypeSoldier
 from src.models.Event import Event
 from src.models.EventType import EventType
@@ -70,7 +70,7 @@ class ScenarioController:
         )
 
         base = self.scenario.graph_e.get_base()
-        self.economy_manager = EconomyManager(scenery=self.scenario, base=base)
+        self.economy_manager = EconomyManager(scenery=self.scenario)
         base.economy_manager = self.economy_manager
 
         # 3. Ejecuta la preparación inicial del mapa
@@ -834,10 +834,11 @@ class ScenarioController:
 
         self._ensure_simulation_active()
 
-        if self.economy_manager is None:
+        if self.scenario is None or self.economy_manager is None:
             raise ValueError("El gestor de economía no está disponible.")
 
-        soldier = self.economy_manager.buy_soldier(soldier_type)
+        base = self.scenario.graph_e.get_base()
+        soldier = base.add_soldier(soldier_type)
         if soldier is not None:
             self.log_event(
                 "soldier_purchased",
@@ -846,7 +847,7 @@ class ScenarioController:
 
         return soldier
 
-    def reward_machine_elimination(self, machine_id: str, machine_type: TypeMachine) -> int:
+    def reward_machine_elimination(self, machine: "Machine") -> int:
         """Credit a machine reward once through the shared economy manager."""
 
         self._ensure_simulation_active()
@@ -854,11 +855,11 @@ class ScenarioController:
         if self.economy_manager is None:
             raise ValueError("El gestor de economía no está disponible.")
 
-        reward = self.economy_manager.reward(machine_id, machine_type)
+        reward = self.economy_manager.reward(machine)
         if reward > 0:
             self.log_event(
                 "machine_rewarded",
-                f"Recompensa acreditada por máquina {machine_id}: {reward}.",
+                f"Recompensa acreditada por máquina {machine.id}: {reward}.",
             )
 
         return reward

@@ -8,7 +8,6 @@ from src.models.Machine import Machine
 from src.models.Parameters import Parameters
 from src.models.Soldier import Soldier
 from src.models.Tower import Tower
-from src.models.TypeMachine import TypeMachine
 from src.models.TypeSoldier import TypeSoldier
 
 
@@ -17,7 +16,7 @@ class CombatController:
         self,
         graph_e: GraphE,
         params: Parameters,
-        reward_callback: Callable[[str, TypeMachine], int],
+        reward_callback: Callable[[Machine], int],
         targets_provider: Callable[[], Iterable[Machine]] | None = None,
         target_position_provider: Callable[[Machine], tuple[float, float] | None] | None = None,
     ):
@@ -74,7 +73,7 @@ class CombatController:
                 continue
             died = machine.receive_damage(soldier.damage)
             if died:
-                self.reward_callback(machine.id, machine.type)
+                self.reward_callback(machine)
 
     def resolve_combat_tick(self, _current_time: int) -> None:
         for tower in self._eligible_towers():
