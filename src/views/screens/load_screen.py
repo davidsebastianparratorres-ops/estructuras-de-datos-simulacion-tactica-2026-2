@@ -82,7 +82,7 @@ class LoadScreen(Screen):
             inner_x,
             self.card_rect.y + 224,
             inner_w,
-            135,
+            155,
         )
 
         self.continue_button = Button(
@@ -160,7 +160,8 @@ class LoadScreen(Screen):
             f"Presupuesto inicial: ${vs.available_budget:.0f} | Máx. torres (K): {vs.parameters.get('max_towers_k', 0)}",
             f"Grafo Elevado (G_E): {len(vs.vertices)} vértices, {len(vs.roads)} caminos, {len(vs.bridges)} puentes",
             f"Grafo Subterráneo (G_M): {len(vs.vertices_m)} vértices, {len(vs.edges_m)} corredores",
-            f"Convoy enemigo: {len(vs.convoy_machines)} máquinas | Helicópteros: {len(vs.helicopters)}",
+            f"Convoy enemigo: {len(vs.convoy_machines)} máquinas",
+            f"Helicópteros: {len(vs.helicopters)}",            
         ]
         self.continue_button.enabled = True
 
