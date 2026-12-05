@@ -54,6 +54,10 @@ class GraphMLayer(MapLayer):
     def __init__(self, fonts: theme.Fonts) -> None:
         self.fonts = fonts
 
+    def is_visible(self, ui_state: UIState) -> bool:
+        self.visible = ui_state.show_gm
+        return self.visible
+
     def hit_test(
         self,
         world_pos: tuple[float, float],
@@ -130,6 +134,10 @@ class GraphELayer(MapLayer):
 
     def __init__(self, fonts: theme.Fonts) -> None:
         self.fonts = fonts
+
+    def is_visible(self, ui_state: UIState) -> bool:
+        self.visible = ui_state.show_ge
+        return self.visible
 
     def hit_test(
         self,
@@ -254,7 +262,7 @@ class PlanningLayer(MapLayer):
                 if px_radius > 0:
                     local_pos = (sx - camera.viewport.x, sy - camera.viewport.y)
                     pygame.draw.circle(overlay, theme.SURVEILLANCE_COLOR, local_pos, px_radius)
-                    pygame.draw.circle(surface, theme.MST_COLOR, (sx, sy), px_radius, 1)
+                    pygame.draw.circle(surface, theme.SURVEILLANCE_OUTLINE_COLOR, (sx, sy), px_radius, 1)
 
             surface.blit(overlay, camera.viewport.topleft)
 
@@ -290,7 +298,7 @@ class PlanningLayer(MapLayer):
                     continue
                 p1 = camera.world_to_screen(orig["x"], orig["y"])
                 p2 = camera.world_to_screen(targ["x"], targ["y"])
-                pygame.draw.line(surface, theme.MST_COLOR, p1, p2, 4)
+                pygame.draw.line(surface, theme.MST_EDGE_COLOR, p1, p2, 4)
 
 
 class EffectiveRangeLayer(MapLayer):

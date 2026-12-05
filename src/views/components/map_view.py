@@ -32,6 +32,9 @@ class MapLayer:
     z_order: int = 0
     visible: bool = True
 
+    def is_visible(self, ui_state: UIState) -> bool:
+        return self.visible
+
     def draw(
         self,
         surface: pygame.Surface,
@@ -185,7 +188,7 @@ class MapView(BaseComponent):
         """Vertex selection always takes priority over edge selection."""
         edge_hit: tuple[str, str] | None = None
         for layer in reversed(self.layers):
-            if not layer.visible:
+            if not layer.is_visible(self.ui_state):
                 continue
             hit = layer.hit_test(world_pos, self.camera, self.view_state)
             if hit is None:
@@ -205,7 +208,7 @@ class MapView(BaseComponent):
         self._draw_grid(surface)
 
         for layer in self.layers:
-            if layer.visible:
+            if layer.is_visible(self.ui_state):
                 layer.draw(surface, self.camera, self.view_state, self.ui_state)
 
         pygame.draw.rect(surface, theme.BORDER_COLOR, self.rect, width=1)
