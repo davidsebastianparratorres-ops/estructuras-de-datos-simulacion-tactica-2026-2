@@ -150,7 +150,7 @@ class InfoPanel(Panel):
         mst_hdr = self.fonts.subtitle.render(
             f"Árbol de Expansión Mínima T_E ({len(self.view_state.mst_edges)})",
             True,
-            theme.MST_COLOR,
+            theme.MST_EDGE_COLOR,
         )
         surface.blit(mst_hdr, (self.rect.x + theme.PADDING, box.bottom + 12))
         self.mst_table.draw(surface)
